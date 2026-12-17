@@ -19,7 +19,10 @@ vignette: >
 ---
 
 ```{r setup, include=FALSE}
+# The full set of examples is slow, so it runs only when NOT_CRAN=true.
+heavy <- identical(Sys.getenv("NOT_CRAN"), "true")
 knitr::opts_chunk$set(
+  eval      = heavy,
   collapse  = TRUE,
   comment   = "#>",
   fig.align = "center",
@@ -136,7 +139,7 @@ The `groundbeef` dataset from `fitdistrplus` has serving sizes (in grams)
 for 254 people in a French food survey. The values are positive and
 right-skewed, so Gamma, Weibull, and Log-Normal are natural choices to try.
 
-```{r groundbeef-fit, eval=requireNamespace("fitdistrplus", quietly=TRUE), fig.cap="FitVerse diagnostic plot for ground beef serving sizes."}
+```{r groundbeef-fit, eval=identical(Sys.getenv("NOT_CRAN"), "true") && requireNamespace("fitdistrplus", quietly=TRUE), fig.cap="FitVerse diagnostic plot for ground beef serving sizes."}
 data("groundbeef", package = "fitdistrplus")
 x_beef <- groundbeef$serving
 
@@ -149,7 +152,7 @@ fit_beef <- fitverse(
 )
 ```
 
-```{r groundbeef-results, eval=requireNamespace("fitdistrplus", quietly=TRUE)}
+```{r groundbeef-results, eval=identical(Sys.getenv("NOT_CRAN"), "true") && requireNamespace("fitdistrplus", quietly=TRUE)}
 summary(fit_beef)
 ```
 
@@ -159,7 +162,7 @@ cannot reject the Weibull fit at the 5% level.
 
 FitVerse also enables multi-method comparison in a single call:
 
-```{r groundbeef-multi, eval=requireNamespace("fitdistrplus", quietly=TRUE)}
+```{r groundbeef-multi, eval=identical(Sys.getenv("NOT_CRAN"), "true") && requireNamespace("fitdistrplus", quietly=TRUE)}
 fit_beef_multi <- fitverse(
   x_beef,
   dists   = c("gamma", "lognormal", "weibull"),
@@ -210,7 +213,7 @@ print(rl)
 ```
 
 The 100-year return level
-(`r round(rl$return_level[rl$return_period == 100], 3)` m) is the sea
+(`r if (heavy) round(rl$return_level[rl$return_period == 100], 3) else "NA"` m) is the sea
 level we expect to see exceeded once in a hundred years on average.
 
 ---
@@ -223,7 +226,7 @@ concentration that kills half the organisms tested. The values are
 positive and right-skewed with a heavy tail, so Log-Logistic and
 Log-Normal are good starting points.
 
-```{r endosulfan-fit, eval=requireNamespace("fitdistrplus", quietly=TRUE), fig.cap="FitVerse diagnostic plot for endosulfan LC50 values."}
+```{r endosulfan-fit, eval=identical(Sys.getenv("NOT_CRAN"), "true") && requireNamespace("fitdistrplus", quietly=TRUE), fig.cap="FitVerse diagnostic plot for endosulfan LC50 values."}
 data("endosulfan", package = "fitdistrplus")
 x_endo <- endosulfan$ATV
 
@@ -237,7 +240,7 @@ fit_endo <- fitverse(
 )
 ```
 
-```{r endosulfan-summary, eval=requireNamespace("fitdistrplus", quietly=TRUE)}
+```{r endosulfan-summary, eval=identical(Sys.getenv("NOT_CRAN"), "true") && requireNamespace("fitdistrplus", quietly=TRUE)}
 summary(fit_endo)
 ```
 
@@ -279,7 +282,7 @@ same family, that is a good sign the choice is solid.
 If two packages both run MLE for the same distribution on the same data,
 they should get the same answer. We check this on the `groundbeef` dataset.
 
-```{r benchmark-setup, eval=requireNamespace("fitdistrplus", quietly=TRUE)}
+```{r benchmark-setup, eval=identical(Sys.getenv("NOT_CRAN"), "true") && requireNamespace("fitdistrplus", quietly=TRUE)}
 library(fitdistrplus)
 
 # Ground beef: Weibull (2-Parameter) MLE
@@ -305,7 +308,7 @@ knitr::kable(compare_mle, digits = 5,
   caption = "Weibull MLE: FitVerse vs. fitdistrplus (groundbeef data).")
 ```
 
-```{r benchmark-mass, eval=requireNamespace("MASS", quietly=TRUE) && requireNamespace("fitdistrplus", quietly=TRUE)}
+```{r benchmark-mass, eval=identical(Sys.getenv("NOT_CRAN"), "true") && requireNamespace("MASS", quietly=TRUE) && requireNamespace("fitdistrplus", quietly=TRUE)}
 library(MASS)
 
 mass_gamma  <- MASS::fitdistr(groundbeef$serving, "gamma")
@@ -335,7 +338,7 @@ places in both comparisons. FitVerse gives the same MLE results as
 
 ## Added value beyond MLE
 
-```{r added-value, eval=requireNamespace("fitdistrplus", quietly=TRUE)}
+```{r added-value, eval=identical(Sys.getenv("NOT_CRAN"), "true") && requireNamespace("fitdistrplus", quietly=TRUE)}
 # Single call: all three methods, all distributions, automatic ranking
 fv_full <- fitverse(groundbeef$serving,
                     method    = c("MLE", "MOM", "LMOM"),
@@ -449,10 +452,10 @@ knitr::kable(boot_sea$return_level_ci, digits = 3,
 ```
 
 The 100-year return level is about
-`r round(boot_sea$return_level_ci$return_level[boot_sea$return_level_ci$return_period == 100], 3)` m,
+`r if (heavy) round(boot_sea$return_level_ci$return_level[boot_sea$return_level_ci$return_period == 100], 3) else "NA"` m,
 with a 95% CI from
-`r round(boot_sea$return_level_ci$lower[boot_sea$return_level_ci$return_period == 100], 3)` to
-`r round(boot_sea$return_level_ci$upper[boot_sea$return_level_ci$return_period == 100], 3)` m.
+`r if (heavy) round(boot_sea$return_level_ci$lower[boot_sea$return_level_ci$return_period == 100], 3) else "NA"` to
+`r if (heavy) round(boot_sea$return_level_ci$upper[boot_sea$return_level_ci$return_period == 100], 3) else "NA"` m.
 The confidence intervals get wider at longer return periods. This makes
 sense: the further we extrapolate beyond the data, the more uncertain
 the result [@coles2001].
@@ -870,7 +873,7 @@ is no closed-form density, L-Moments is the only practical estimation
 method. Wakeby is very flexible and can match a wide range of shapes,
 so it is useful when standard families do not fit well.
 
-```{r wakeby-example, eval=requireNamespace("lmomco", quietly=TRUE)}
+```{r wakeby-example, eval=identical(Sys.getenv("NOT_CRAN"), "true") && requireNamespace("lmomco", quietly=TRUE)}
 set.seed(42)
 para_wak <- lmomco::vec2par(c(10, 50, 0.8, 5, 0.2), type = "wak")
 x_wak    <- lmomco::rlmomco(300, para_wak)

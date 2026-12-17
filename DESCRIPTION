@@ -1,6 +1,6 @@
 Package: FitVerse
 Type: Package
-Title: Parametric distribution fitting and analysis
+Title: Parametric Distribution Fitting and Analysis
 Version: 1.1-0
 Date: 2026-12-17
 Authors@R: c(
@@ -15,7 +15,7 @@ Authors@R: c(
   )
 Description: Provides a unified, user-friendly interface for fitting parametric
     probability distributions to continuous univariate data. 'FitVerse' supports
-    53 registry keys (including a Lomax alias) spanning symmetric, right-skewed, heavy-tailed,
+    53 registry keys (including a 'Lomax' alias) spanning symmetric, right-skewed, heavy-tailed,
     bounded, and extreme-value shapes, and three estimation methods: Maximum
     Likelihood Estimation (MLE), Method of Moments (MOM), and L-Moments (L-MOM).
     Automatic model comparison uses AIC or BIC for maximum-likelihood fits and

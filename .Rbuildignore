@@ -1,5 +1,8 @@
-^FitVerse\.Rproj$
+^.*\.Rproj$
 ^\.Rproj\.user$
 ^\.Rhistory$
-^build$
+\.DS_Store$
+^\.RData$
 ^figures$
+^doc$
+^Meta$
