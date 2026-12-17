@@ -32,8 +32,8 @@
 #   University of the South Pacific, Fiji
 #
 # Package : FitVerse
-# Version : 1.0-1
-# Date    : 2026-06-17
+# Version : 1.1-0
+# Date    : 2026-12-12
 # License : GPL (>= 3)
 # ============================================================
 
@@ -131,7 +131,8 @@ plot.fitverse <- function(x,
   n       <- fv_obj$n
 
   # -- Collect top_n distributions for overlay ------------------------------
-  top_rows <- head(ranking, min(top_n, nrow(ranking)))
+  eligible_ranking <- ranking[ranking$Eligible, , drop = FALSE]
+  top_rows <- head(eligible_ranking, min(top_n, nrow(eligible_ranking)))
 
   # Ensure best_fit is first so it always gets the solid / thick line.
   best_match <- paste0(fit$dist_key, "_", fit$method)
@@ -149,17 +150,29 @@ plot.fitverse <- function(x,
   ks_p <- get_ks_pvalue(fit)
   ad_p <- get_ad_pvalue(fit)
 
-  subtitle_str <- sprintf(
-    "n = %d     |     AIC = %.2f     |     BIC = %.2f",
-    n, fit$aic, fit$bic
-  )
+  selected_row <- ranking[ranking$FitKey == fit_list_key(fit$dist_key, fit$method), , drop = FALSE]
+  if (identical(fv_obj$criterion, "CV_LOG_SCORE")) {
+    cv_value <- if (nrow(selected_row)) selected_row$CV_LOG_SCORE[1] else NA_real_
+    subtitle_str <- sprintf("n = %d     |     held-out negative log score = %s",
+                            n, if (is.finite(cv_value)) sprintf("%.4f", cv_value) else "unavailable")
+  } else if (identical(fv_obj$criterion, "BIC")) {
+    subtitle_str <- sprintf("n = %d     |     BIC = %.2f", n, fit$bic)
+  } else {
+    subtitle_str <- sprintf("n = %d     |     AIC = %.2f", n, fit$aic)
+  }
   caption_str <- if (!is.na(ks_p)) {
     sprintf(
       "Goodness-of-fit:   Kolmogorov-Smirnov p = %.4f     |     Anderson-Darling p = %.4f",
       ks_p, ad_p
     )
   } else {
-    sprintf("AIC = %.2f   |   BIC = %.2f   |   n = %d", fit$aic, fit$bic, n)
+    if (identical(fv_obj$criterion, "CV_LOG_SCORE"))
+      sprintf("Held-out negative log score = %s   |   n = %d",
+                 if (nrow(selected_row) && is.finite(selected_row$CV_LOG_SCORE[1]))
+                   sprintf("%.4f", selected_row$CV_LOG_SCORE[1]) else "unavailable", n)
+    else if (identical(fv_obj$criterion, "BIC"))
+      sprintf("BIC = %.2f   |   n = %d", fit$bic, n)
+    else sprintf("AIC = %.2f   |   n = %d", fit$aic, n)
   }
 
   # -- x-grid for density evaluation ----------------------------------------

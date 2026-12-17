@@ -38,11 +38,45 @@
 #   University of the South Pacific, Fiji
 #
 # Package : FitVerse
-# Version : 1.0-1
-# Date    : 2026-06-17
+# Version : 1.1-0
+# Date    : 2026-12-12
 # License : GPL (>= 3)
 # ============================================================
 
+
+# Optimise a negative log-likelihood robustly. L-BFGS-B can stall in its first
+# line search when the parameters have very different scales (it then returns
+# the starting values unchanged). So we run L-BFGS-B with parameter scaling,
+# then refine with Nelder-Mead (restarted once), and keep the best result.
+# fn must return a large finite value (e.g. 1e300) for invalid parameters.
+#' @keywords internal
+.refine_optim <- function(par, fn, lower, upper) {
+  best <- NULL
+  keep <- function(o) {
+    if (is.null(o) || !is.finite(o$value)) return()
+    if (is.null(best) || o$value < best$value - 1e-12) best <<- o
+  }
+  ps <- pmax(abs(par), 0.1)
+  keep(tryCatch(stats::optim(par, fn, method = "L-BFGS-B",
+                             lower = lower, upper = upper,
+                             control = list(parscale = ps, maxit = 500)),
+                error = function(e) NULL))
+  start <- if (is.null(best)) par else best$par
+  gain  <- Inf
+  for (i in 1:3) {
+    before <- if (is.null(best)) Inf else best$value
+    o <- tryCatch(stats::optim(start, fn, method = "Nelder-Mead",
+                               control = list(maxit = 3000, reltol = 1e-10,
+                                              parscale = pmax(abs(start), 0.1))),
+                  error = function(e) NULL)
+    keep(o)
+    if (!is.null(best)) { start <- best$par; gain <- before - best$value }
+  }
+  if (is.null(best) || best$value >= 1e299) stop("optimizer did not converge")
+  # Converged if the last restart no longer improved the log-likelihood.
+  best$convergence <- if (is.finite(gain) && gain < 1e-6) 0L else 1L
+  best
+}
 
 # -- Main dispatcher -----------------------------------------------------------
 
@@ -81,6 +115,7 @@ fit_mle <- function(x, dist_key) {
     # get() because they live in the actuar namespace (not on the search path).
     # Route through .mle_custom_optim which uses .lookup_dpqr -> getExportedValue.
     loglogistic  = .mle_custom_optim(x, "loglogistic",  entry),
+    pareto1      = .mle_pareto1(x),
     pareto       = .mle_custom_optim(x, "pareto",       entry),
     burr         = .mle_burr(x, entry),
     invgamma     = .mle_custom_optim(x, "invgamma",     entry),
@@ -616,13 +651,9 @@ fit_mle <- function(x, dist_key) {
 
   # -- Optimise ----------------------------------------------------------------
   opt <- safe_fit(
-    stats::optim(
-      par    = sv,
-      fn     = neg_ll,
-      method = "L-BFGS-B",
-      lower  = c(1e-9, -1e6, -1e6),
-      upper  = c(1e6,   1e6,  1e6)
-    ),
+    .refine_optim(sv, neg_ll,
+                  lower = c(1e-9, -1e6, -1e6),
+                  upper = c(1e6,   1e6,  1e6)),
     dist_name = "Pearson Type III",
     method    = "MLE"
   )
@@ -725,13 +756,9 @@ fit_mle <- function(x, dist_key) {
 
   # -- Optimise -----------------------------------------------------------------
   opt <- safe_fit(
-    stats::optim(
-      par    = sv,
-      fn     = neg_ll_p3,
-      method = "L-BFGS-B",
-      lower  = c(1e-9, -1e6, -1e6),
-      upper  = c(1e6,   1e6,  1e6)
-    ),
+    .refine_optim(sv, neg_ll_p3,
+                  lower = c(1e-9, -1e6, -1e6),
+                  upper = c(1e6,   1e6,  1e6)),
     dist_name = "Log-Pearson III",
     method    = "MLE"
   )
@@ -801,13 +828,9 @@ fit_mle <- function(x, dist_key) {
   }
 
   opt <- safe_fit(
-    stats::optim(
-      par    = start_vec,
-      fn     = neg_ll,
-      method = "L-BFGS-B",
-      lower  = c(-1e6, 1e-9, -1e6),
-      upper  = c( 1e6, 1e6,   1e6)
-    ),
+    .refine_optim(start_vec, neg_ll,
+                  lower = c(-1e6, 1e-9, -1e6),
+                  upper = c( 1e6, 1e6,   1e6)),
     dist_name = "Generalised Logistic",
     method    = "MLE"
   )
@@ -890,13 +913,7 @@ fit_mle <- function(x, dist_key) {
   }
 
   opt <- safe_fit(
-    stats::optim(
-      par    = start_vec,
-      fn     = neg_ll,
-      method = "L-BFGS-B",
-      lower  = lo_bfgs,
-      upper  = up_bfgs
-    ),
+    .refine_optim(start_vec, neg_ll, lower = lo_bfgs, upper = up_bfgs),
     dist_name = entry$display_name,
     method    = "MLE"
   )
@@ -2120,6 +2137,12 @@ fit_mle <- function(x, dist_key) {
   ll     <- -best$value
   if (!is.finite(ll)) return(NULL)
 
+  # Reject runaway fits: when a shape parameter drifts to an extreme value the
+  # density arithmetic breaks down and the likelihood becomes meaningless.
+  shapes <- c(p_hat, a_hat, q_hat)
+  if (any(shapes < 1e-3 | shapes > 1e4) ||
+      !is.finite(b_hat) || b_hat <= 0) return(NULL)
+
   list(
     dist_key  = "gb2",
     method    = "MLE",
@@ -2208,6 +2231,10 @@ fit_mle <- function(x, dist_key) {
   if (!is.finite(ll) || ll < -1e290) return(NULL)
   # Reject degenerate fits where delta has collapsed to near-zero
   if (delta_hat < 1e-3 * max(stats::sd(x), 1e-9)) return(NULL)
+  # Also reject near-boundary fits (|beta| almost equal to alpha, or a huge alpha):
+  # the density is then a spike and the numerical CDF in the GoF step can stall.
+  if (abs(beta_hat) / alpha_hat > 0.98 ||
+      alpha_hat * max(stats::sd(x), 1e-9) > 1e3) return(NULL)
 
   k <- 4L
   list(dist_key  = "nig", method = "MLE", params = params,
@@ -2221,7 +2248,12 @@ fit_mle <- function(x, dist_key) {
 .mle_nig <- function(x, entry) {
   n <- length(x)
   # Try dedicated fitter from GeneralizedHyperbolic
-  if (requireNamespace("GeneralizedHyperbolic", quietly = TRUE)) {
+  # nigFit() can stall on skewed data (it runs inside compiled code, so a time
+  # limit cannot stop it). It is therefore off by default; the reparametrized
+  # optimizer below is used instead. Set options(FitVerse.use_nigfit = TRUE)
+  # to try nigFit() first.
+  if (isTRUE(getOption("FitVerse.use_nigfit", FALSE)) &&
+      requireNamespace("GeneralizedHyperbolic", quietly = TRUE)) {
     fit <- tryCatch(
       suppressMessages(
         do.call(getExportedValue("GeneralizedHyperbolic", "nigFit"),
@@ -2248,7 +2280,9 @@ fit_mle <- function(x, dist_key) {
         # spike, density >> 1 at data points, and ll is spuriously large positive.
         delta_min <- 1e-3 * max(stats::sd(x), 1e-9)
         if (is.finite(ll) && ll < -1e290) ll <- NA_real_   # sentinel guard
-        if (is.finite(ll) && params["delta"] >= delta_min) {
+        if (is.finite(ll) && params["delta"] >= delta_min &&
+            abs(params["beta"]) / params["alpha"] <= 0.98 &&
+            params["alpha"] * max(stats::sd(x), 1e-9) <= 1e3) {
           k <- 4L
           return(list(dist_key="nig", method="MLE", params=params,
                       loglik=ll, aic=compute_aic(ll,k), bic=compute_bic(ll,k,n),
@@ -2330,6 +2364,7 @@ fit_mle <- function(x, dist_key) {
 
   # Degenerate guard: |beta|/alpha > 0.98 -> CDF integration will hang in GoF
   if (alpha_hat > 0 && abs(beta_hat) / alpha_hat > 0.98) return(NULL)
+  if (alpha_hat * max(stats::sd(x), 1e-9) > 1e3) return(NULL)
 
   k <- 5L
   list(dist_key  = "ghyp", method = "MLE", params = params,
@@ -2342,7 +2377,10 @@ fit_mle <- function(x, dist_key) {
 #' @keywords internal
 .mle_ghyp <- function(x, entry) {
   n <- length(x)
-  if (requireNamespace("GeneralizedHyperbolic", quietly = TRUE)) {
+  # ghypFit() can stall (compiled code, no time limit possible). Off by default;
+  # set options(FitVerse.use_nigfit = TRUE) to try it first.
+  if (isTRUE(getOption("FitVerse.use_nigfit", FALSE)) &&
+      requireNamespace("GeneralizedHyperbolic", quietly = TRUE)) {
     fit <- tryCatch(
       suppressMessages(
         do.call(getExportedValue("GeneralizedHyperbolic", "ghypFit"),
@@ -2405,4 +2443,20 @@ fit_mle_all <- function(x, keys) {
   names(results) <- keys
   # Drop NULL entries (failed fits)
   Filter(Negate(is.null), results)
+}
+
+# Pareto I with unknown lower endpoint. The maximum occurs at min(x).
+.mle_pareto1 <- function(x) {
+  if (length(x) < 2L || any(!is.finite(x)) || any(x <= 0)) return(NULL)
+  xm <- min(x)
+  denom <- sum(log(x / xm))
+  if (!is.finite(denom) || denom <= 0) return(NULL)
+  shape <- length(x) / denom
+  ll <- sum(.dpareto1_endpoint(x, shape, xm, log = TRUE))
+  if (!is.finite(ll)) return(NULL)
+  n <- length(x)
+  list(dist_key = "pareto1", method = "MLE",
+       params = c(shape = shape, min = xm), loglik = ll,
+       aic = compute_aic(ll, 2L), bic = compute_bic(ll, 2L, n),
+       n_params = 2L, n = n, converged = TRUE, fit_obj = NULL)
 }

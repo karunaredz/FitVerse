@@ -2,21 +2,11 @@
 % Please edit documentation in R/model_selection.R
 \name{select_best_fit}
 \alias{select_best_fit}
-\title{Identify the best-fitting model from a ranked table}
+\title{Select the first eligible fit in a ranking table}
 \usage{
 select_best_fit(ranking, fits)
 }
-\arguments{
-\item{ranking}{Data frame from build_ranking_table().}
-
-\item{fits}{Named list of fit-result lists.}
-}
-\value{
-A single fit-result list for the best model.
-}
 \description{
-Returns the Rank-1 model from the ranked table produced by
-\code{build_ranking_table()}.  Rank 1 is determined by the four-key
-sort: convergence, then GoF tier, then AIC/BIC, then GoF composite score.
+Select the first eligible fit in a ranking table
 }
 \keyword{internal}

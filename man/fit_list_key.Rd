@@ -2,11 +2,11 @@
 % Please edit documentation in R/model_selection.R
 \name{fit_list_key}
 \alias{fit_list_key}
-\title{Create a unique key for a fit result: "dist_key_METHOD"}
+\title{Create a unique key for a fit result}
 \usage{
 fit_list_key(dist_key, method)
 }
 \description{
-Create a unique key for a fit result: "dist_key_METHOD"
+Create a unique key for a fit result
 }
 \keyword{internal}

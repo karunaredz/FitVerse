@@ -16,6 +16,7 @@ plot embedded as a base64-encoded PNG image.
 \usage{
 generate_report(fit,
                 output_file = NULL,
+                file        = NULL,
                 title       = "FitVerse: Distribution Fitting Report",
                 author      = "",
                 boot        = NULL,
@@ -32,6 +33,10 @@ generate_report(fit,
     Character: path to the output file.  If \code{NULL} (default), a
     temporary file is used:
     \code{fitverse_report_<dist>_<timestamp>.html}.
+  }
+  \item{file}{
+    Deprecated alias for \code{output_file}.  Provided for backward
+    compatibility; \code{output_file} takes precedence if both are given.
   }
   \item{title}{
     Character: report title.  Defaults to

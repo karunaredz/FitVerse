@@ -26,8 +26,8 @@
 #   University of the South Pacific, Fiji
 #
 # Package : FitVerse
-# Version : 1.0-1
-# Date    : 2026-06-17
+# Version : 1.1-0
+# Date    : 2026-12-12
 # License : GPL (>= 3)
 # ============================================================
 
@@ -68,6 +68,7 @@ utils::globalVariables(c("emp", "theor"))
 #' }
 generate_report <- function(fit,
                              output_file = NULL,
+                             file        = NULL,
                              title       = "FitVerse: Distribution Fitting Report",
                              author      = "",
                              boot        = NULL,
@@ -75,6 +76,9 @@ generate_report <- function(fit,
                              open        = TRUE) {
 
   stopifnot(inherits(fit, "fitverse"))
+
+  # Support legacy 'file' argument as alias for 'output_file'
+  if (is.null(output_file) && !is.null(file)) output_file <- file
 
   if (is.null(output_file))
     output_file <- file.path(tempdir(), "fitverse_report.html")
@@ -143,6 +147,28 @@ generate_report <- function(fit,
   ks_badge  <- .pval_badge(ks_p)
   ad_badge  <- .pval_badge(ad_p)
   cs_badge  <- .pval_badge(cs_p)
+  best_row <- fit$ranking[fit$ranking$FitKey == fit_list_key(bf$dist_key, bf$method), , drop = FALSE]
+  if (identical(fit$criterion, "CV_LOG_SCORE")) {
+    score_label <- "Held-out negative log score"
+    score_value <- if (nrow(best_row)) .fmt(best_row$CV_LOG_SCORE[1], 4) else "unavailable"
+    score_detail_label <- "CV variation across repeats"
+    score_detail <- if (nrow(best_row)) .fmt(best_row$CV_SD[1], 4) else "unavailable"
+  } else if (identical(fit$criterion, "BIC")) {
+    score_label <- "BIC"
+    score_value <- .fmt(bf$bic, 2)
+    score_detail_label <- "AIC"
+    score_detail <- .fmt(bf$aic, 2)
+  } else if (identical(toupper(bf$method), "MLE")) {
+    score_label <- "AIC"
+    score_value <- .fmt(bf$aic, 2)
+    score_detail_label <- "BIC"
+    score_detail <- .fmt(bf$bic, 2)
+  } else {
+    score_label <- "Held-out negative log score"
+    score_value <- if (nrow(best_row)) .fmt(best_row$CV_LOG_SCORE[1], 4) else "unavailable"
+    score_detail_label <- "CV variation across repeats"
+    score_detail <- if (nrow(best_row)) .fmt(best_row$CV_SD[1], 4) else "unavailable"
+  }
 
   summary_html <- sprintf(
     '<div class="summary-grid">
@@ -157,9 +183,9 @@ generate_report <- function(fit,
         <div class="summary-sub">observations</div>
       </div>
       <div class="summary-item">
-        <div class="summary-label">AIC</div>
+        <div class="summary-label">%s</div>
         <div class="summary-value">%s</div>
-        <div class="summary-sub">BIC: %s</div>
+        <div class="summary-sub">%s: %s</div>
       </div>
       <div class="summary-item">
         <div class="summary-label">Kolmogorov-Smirnov</div>
@@ -179,7 +205,7 @@ generate_report <- function(fit,
     </div>',
     entry$display_name, bf$method,
     fit$n,
-    .fmt(bf$aic, 2), .fmt(bf$bic, 2),
+    score_label, score_value, score_detail_label, score_detail,
     ks_badge, .fmt_p(ks_p),
     ad_badge, .fmt_p(ad_p),
     cs_badge, .fmt_p(cs_p)
@@ -199,8 +225,10 @@ generate_report <- function(fit,
 
   # -- Section 3: Top distributions -------------------------------------------
   top_cards_html <- ""
-  for (i in seq_len(top_n)) {
-    row_i <- fit$ranking[i, ]
+  eligible_rank <- fit$ranking[fit$ranking$Eligible, , drop = FALSE]
+  n_top_cards <- min(top_n, nrow(eligible_rank))
+  for (i in seq_len(n_top_cards)) {
+    row_i <- eligible_rank[i, ]
     fk_i  <- paste0(row_i$dist_key, "_", row_i$Method)
     fi    <- fit$all_fits[[fk_i]]
     if (is.null(fi)) next
@@ -246,7 +274,7 @@ generate_report <- function(fit,
           <span class="dist-name">%s</span>
           <span class="badge method">%s</span>
           %s
-          <span class="dist-aic">AIC: %s &nbsp;|&nbsp; BIC: %s &nbsp;|&nbsp; &Delta;AIC: %s</span>
+          <span class="dist-aic">%s: %s &nbsp;|&nbsp; %s: %s</span>
         </div>
         <div class="dist-card-body">
           <div class="card-col">
@@ -266,7 +294,10 @@ generate_report <- function(fit,
       ei$display_name,
       row_i$Method,
       conv_html,
-      .fmt(row_i$AIC, 2), .fmt(row_i$BIC, 2), .fmt(row_i$Delta_AIC, 2),
+      if (identical(fit$criterion, "CV_LOG_SCORE")) "CV log score" else fit$criterion,
+      if (identical(fit$criterion, "CV_LOG_SCORE")) .fmt(row_i$CV_LOG_SCORE, 4) else .fmt(row_i[[fit$criterion]], 2),
+      if (identical(fit$criterion, "CV_LOG_SCORE")) "CV SD" else if (identical(fit$criterion, "BIC")) "Delta BIC" else "BIC",
+      if (identical(fit$criterion, "CV_LOG_SCORE")) .fmt(row_i$CV_SD, 4) else if (identical(fit$criterion, "BIC")) .fmt(row_i$Delta_BIC, 2) else .fmt(row_i$BIC, 2),
       param_rows,
       gof_tbl_html
     ))
@@ -325,8 +356,10 @@ generate_report <- function(fit,
 
   # -- Section 6: Full model comparison ---------------------------------------
   rank_tbl  <- fit$ranking
-  show_cols <- c("Rank", "Distribution", "Method", "AIC", "Delta_AIC",
-                 "BIC", "KS_p", "AD_p", "ChiSq_p", "Converged")
+  score_cols <- if (identical(fit$criterion, "CV_LOG_SCORE"))
+    c("CV_LOG_SCORE", "CV_SD", "CV_Failures") else c("AIC", "Delta_AIC", "BIC")
+  show_cols <- c("Rank", "Distribution", "Method", score_cols,
+                 "KS_p", "AD_p", "ChiSq_p", "Converged", "Eligible")
   show_cols <- show_cols[show_cols %in% names(rank_tbl)]
   full_tbl_html <- .df_to_html_table(rank_tbl[, show_cols, drop = FALSE],
                                       class = "report-table sortable",
@@ -371,6 +404,7 @@ generate_report <- function(fit,
 
   <section id="summary">
     <h2>Executive Summary</h2>
+    <p class="muted">Selection criterion: %s. Goodness-of-fit tests are diagnostics only.</p>
     %s
   </section>
 
@@ -393,7 +427,7 @@ generate_report <- function(fit,
 
   <section id="comparison">
     <h2>Full Model Comparison</h2>
-    <p class="muted">All distributions ranked by GoF tier, then AIC. &Delta;AIC relative to best model.</p>
+    <p class="muted">Candidates ranked by %s. Goodness-of-fit tests are diagnostics only.</p>
     %s
   </section>
 
@@ -410,12 +444,12 @@ generate_report <- function(fit,
     author_html,
     format(Sys.time(), "%Y-%m-%d %H:%M"),
     xlab, fit$n,
-    summary_html,
+    fit$criterion, summary_html,
     data_stats_html,
     top_n, top_cards_html,
     plots_html,
     boot_html,
-    full_tbl_html
+    fit$criterion, full_tbl_html
   )
 
   writeLines(html, output_file)

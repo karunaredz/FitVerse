@@ -2,15 +2,15 @@
 % Please edit documentation in R/fit_lmom.R
 \name{.lmom_lognormal}
 \alias{.lmom_lognormal}
-\title{L-Moments: Log-Normal (3-parameter, with location fixed near 0)
-parln3 returns: para = c(zeta, mu, sigma)
-We use the 2-parameter form by ignoring zeta (lmomco sets it close to 0).}
+\title{L-Moments: two-parameter Log-Normal with location fixed at zero
+parln3 returns para = c(zeta, mulog, sigmalog). Fixing zeta at zero
+matches the two-parameter Log-Normal used by the FitVerse registry.}
 \usage{
 .lmom_lognormal(x, lmom, n)
 }
 \description{
-L-Moments: Log-Normal (3-parameter, with location fixed near 0)
-parln3 returns: para = c(zeta, mu, sigma)
-We use the 2-parameter form by ignoring zeta (lmomco sets it close to 0).
+L-Moments: two-parameter Log-Normal with location fixed at zero
+parln3 returns para = c(zeta, mulog, sigmalog). Fixing zeta at zero
+matches the two-parameter Log-Normal used by the FitVerse registry.
 }
 \keyword{internal}

@@ -46,7 +46,7 @@
 #   University of the South Pacific, Fiji
 #
 # Package : FitVerse
-# Version : 1.0-1
+# Version : 1.1-0
 # Date    : 2026-07-18
 # License : GPL (>= 3)
 # ============================================================
@@ -104,7 +104,7 @@ fitverse_grouped <- function(midpoints = NULL,
                               lower   = NULL,
                               upper   = NULL,
                               dists   = "auto",
-                              method  = "All",
+                              method  = "MLE",
                               xlab    = "x",
                               top_n   = 5L,
                               verbose = FALSE) {
@@ -230,17 +230,34 @@ fitverse_grouped <- function(midpoints = NULL,
 
   all_fits <- c(mle_results, lmom_results, mom_results)
   all_fits <- Filter(Negate(is.null), all_fits)
+  all_fits <- lapply(all_fits, function(f) {
+    if (!identical(toupper(f$method), "MLE")) {
+      f$aic <- NA_real_
+      f$bic <- NA_real_
+    }
+    f
+  })
 
   if (length(all_fits) == 0L)
     stop("No distributions could be fitted to this grouped data.", call. = FALSE)
 
-  # -- Attach GoF (use pseudo-observations -- standard GoF on expanded data) ----
+  # -- Grouped-data diagnostics -----------------------------------------------
+  # The expanded midpoints are pseudo-observations, not observed individual
+  # values. Ordinary complete-sample GoF tests (including KS) are therefore
+  # not calibrated for this data representation. Leave those fields missing;
+  # rank grouped fits by the grouped likelihood and report the interval table.
   all_fits <- lapply(all_fits, function(f) {
-    tryCatch(attach_gof(f, x_pseudo), error = function(e) f)
+    f$gof <- .gof_na_frame()
+    f
   })
 
   # -- Rank and build fitverse object -----------------------------------------
-  ranking  <- build_ranking_table(all_fits, criterion = "AIC")
+  # Grouped-data AIC must come from the grouped likelihood. Moment-based
+  # estimates from class midpoints are retained as sensitivity fits but are
+  # not assigned an AIC rank.
+  if (!length(mle_results))
+    stop("Grouped-data ranking requires the grouped-likelihood MLE. MOM and L-Moments fits can be requested as sensitivity estimates alongside MLE.", call. = FALSE)
+  ranking  <- build_ranking_table(mle_results, criterion = "AIC")
   best_fit <- select_best_fit(ranking, all_fits)
 
   ds <- compute_data_summary(x_pseudo, xlab = xlab)

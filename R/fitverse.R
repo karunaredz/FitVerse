@@ -11,7 +11,8 @@
 #                2. Identifies which distributions are support-compatible.
 #                3. Fits each distribution with the requested method(s).
 #                4. Computes goodness-of-fit tests (KS, AD, CvM).
-#                5. Ranks all models by AIC (or BIC).
+#                5. Ranks MLE fits by AIC/BIC or estimator fits by
+#                   repeated held-out negative log predictive density.
 #                6. Selects the best-fitting model.
 #                7. Optionally produces a publication-quality plot.
 #                8. Returns a 'fitverse' S3 object.
@@ -27,8 +28,8 @@
 #   University of the South Pacific, Fiji
 #
 # Package : FitVerse
-# Version : 1.0-1
-# Date    : 2026-06-17
+# Version : 1.1-0
+# Date    : 2026-12-12
 # License : GPL (>= 3)
 # ============================================================
 
@@ -39,7 +40,7 @@
 #'
 #' The primary function of the FitVerse package.  Fits one or more parametric
 #' distributions to a numeric data vector, selects the best fit by an
-#' information criterion, runs goodness-of-fit tests, and produces a
+#' criterion, runs goodness-of-fit diagnostics, and produces a
 #' publication-quality diagnostic plot.
 #'
 #' @param x           Numeric vector of observations (at least 4 finite values).
@@ -47,11 +48,15 @@
 #'                    \code{"all"} (default) to try all support-compatible
 #'                    distributions.  See \code{\link{fitverse_distributions}()}
 #'                    for valid keys.
-#' @param method      Character vector, one or more of \code{"MLE"},
-#'                    \code{"MOM"}, \code{"LMOM"}.  Default: \code{"MLE"}.
-#'                    All methods are run and the overall best is returned.
-#' @param criterion   Character: \code{"AIC"} (default) or \code{"BIC"}.
-#'                    Used for ranking and best-model selection.
+#' @param method      One or more of \code{"MLE"}, \code{"MOM"},
+#'                    \code{"LMOM"}. Default: \code{"MLE"}.
+#' @param criterion   \code{"AIC"}, \code{"BIC"}, or
+#'                    \code{"CV_LOG_SCORE"}. If omitted, MLE-only fits use
+#'                    AIC and comparisons including MOM/LMOM use repeated
+#'                    held-out log score.
+#' @param cv_folds    Number of folds for predictive comparison (default 5).
+#' @param cv_repeats  Number of repeated fold partitions (default 2).
+#' @param cv_seed     Random seed used to create common folds (default 1).
 #' @param xlab        Character: label for the data variable used in plot
 #'                    axis titles and reports.  Default \code{"x"}.
 #' @param plot        Logical: produce a diagnostic plot? Default \code{TRUE}.
@@ -91,11 +96,14 @@
 #' summary(fit)
 #'
 #' # All distributions, multiple methods
-#' fit2 <- fitverse(x, method = c("MLE", "MOM", "LMOM"), criterion = "BIC")
+#' fit2 <- fitverse(x, dists = c("gamma", "lognormal"), method = c("MLE", "MOM", "LMOM"), cv_folds = 3L, cv_repeats = 1L, plot = FALSE, verbose = FALSE)
 fitverse <- function(x,
                      dists       = "all",
                      method      = "MLE",
-                     criterion   = "AIC",
+                     criterion   = NULL,
+                     cv_folds    = 5L,
+                     cv_repeats  = 2L,
+                     cv_seed     = 1L,
                      xlab        = "x",
                      plot        = TRUE,
                      interactive = FALSE,
@@ -127,16 +135,35 @@ fitverse <- function(x,
   .prog(0)
 
   # -- 2. Normalise method argument -----------------------------------------
-  method <- toupper(trimws(method))
+  method <- unique(toupper(trimws(method)))
+  if (!length(method)) stop("At least one estimation method is required.", call. = FALSE)
   valid_methods <- c("MLE", "MOM", "LMOM")
   bad_methods   <- setdiff(method, valid_methods)
   if (length(bad_methods) > 0)
     stop(sprintf("Unknown method(s): %s.  Choose from: MLE, MOM, LMOM.",
                  paste(bad_methods, collapse = ", ")), call. = FALSE)
 
+  has_non_mle <- any(method != "MLE")
+  if (is.null(criterion)) criterion <- if (has_non_mle) "CV_LOG_SCORE" else "AIC"
   criterion <- toupper(trimws(criterion))
-  if (!criterion %in% c("AIC", "BIC"))
-    stop("criterion must be 'AIC' or 'BIC'.", call. = FALSE)
+  if (!criterion %in% c("AIC", "BIC", "CV_LOG_SCORE"))
+    stop("criterion must be 'AIC', 'BIC', or 'CV_LOG_SCORE'.", call. = FALSE)
+  if (criterion %in% c("AIC", "BIC") && has_non_mle)
+    stop("AIC and BIC comparisons require MLE fits only. Use criterion = 'CV_LOG_SCORE' when comparing estimators.", call. = FALSE)
+  if (criterion != "CV_LOG_SCORE" && has_non_mle)
+    stop("Non-MLE fits can be compared using criterion = 'CV_LOG_SCORE'.", call. = FALSE)
+  if (criterion == "CV_LOG_SCORE") {
+    if (length(cv_folds) != 1L || !is.finite(cv_folds) ||
+        cv_folds != as.integer(cv_folds) || cv_folds < 2L || cv_folds > n ||
+        n - ceiling(n / cv_folds) < 4L)
+      stop("cv_folds must leave at least 4 training observations in every fold and be between 2 and n.", call. = FALSE)
+    if (length(cv_repeats) != 1L || !is.finite(cv_repeats) ||
+        cv_repeats != as.integer(cv_repeats) || cv_repeats < 1L)
+      stop("cv_repeats must be a positive integer.", call. = FALSE)
+    if (length(cv_seed) != 1L || !is.finite(cv_seed) ||
+        cv_seed != as.integer(cv_seed))
+      stop("cv_seed must be a finite integer.", call. = FALSE)
+  }
 
   # -- 3. Resolve distribution list -----------------------------------------
   all_keys <- names(FITVERSE_DIST_REGISTRY)
@@ -176,7 +203,7 @@ fitverse <- function(x,
   # external optimisers (e.g. actuar's quantile functions via numerical CDF
   # inversion) emit when optimize() encounters Inf at interval boundaries.
   # This is benign: optimize() correctly substitutes .Machine$double.xmax.
-  # With 52 distributions the warning fires 50+ times and is pure noise.
+  # With 53 keys the warning fires 50+ times and is pure noise.
   .muffle_inf_warn <- function(w) {
     if (grepl("Inf replaced by maximum positive value",
               conditionMessage(w), fixed = TRUE))
@@ -211,22 +238,43 @@ fitverse <- function(x,
     stop("All distribution fits failed.  Check your data or try a different method.",
          call. = FALSE)
 
+  # Preserve the fitted log-likelihood for diagnostics, but do not label
+  # information criteria evaluated at non-MLE estimates as AIC/BIC.
+  all_fits <- lapply(all_fits, function(f) {
+    if (!identical(toupper(f$method), "MLE")) {
+      f$aic <- NA_real_
+      f$bic <- NA_real_
+    }
+    f
+  })
+
   # -- 5. Attach goodness-of-fit tests --------------------------------------
   if (verbose) cat("  > Goodness-of-fit tests ...\n")
   all_fits <- lapply(all_fits, function(f) attach_gof(f, x_clean))
   all_fits <- Filter(Negate(is.null), all_fits)
   .prog(0.80)
 
-  # -- 6. Build ranking table ------------------------------------------------
-  ranking <- build_ranking_table(all_fits, criterion = criterion)
+  # -- 6. Score predictive performance when comparing estimators ------------
+  cv_scores <- NULL
+  if (criterion == "CV_LOG_SCORE") {
+    if (verbose) cat("  > Repeated cross-validation (held-out log score) ...\n")
+    cv_scores <- cross_validated_log_score(
+      x_clean, all_fits, folds = cv_folds, repeats = cv_repeats,
+      seed = cv_seed, progress = function(p) .prog(0.80 + 0.15 * p)
+    )
+  }
 
-  # -- 7. Select best model -------------------------------------------------
+  # -- 7. Build ranking table ------------------------------------------------
+  ranking <- build_ranking_table(all_fits, criterion = criterion,
+                                 cv_scores = cv_scores)
+
+  # -- 8. Select best model -------------------------------------------------
   best_fit <- select_best_fit(ranking, all_fits)
 
-  # -- 7b. Compute descriptive statistics -----------------------------------
+  # -- 9. Compute descriptive statistics ------------------------------------
   data_sum <- compute_data_summary(x_clean, xlab = xlab, n_raw = n_raw)
 
-  # -- 8. Assemble S3 object ------------------------------------------------
+  # -- 10. Assemble S3 object -----------------------------------------------
   result <- structure(
     list(
       best_fit     = best_fit,
@@ -237,6 +285,9 @@ fitverse <- function(x,
       xlab         = xlab,
       data_summary = data_sum,
       criterion    = criterion,
+      cv_settings  = if (criterion == "CV_LOG_SCORE") list(
+        folds = as.integer(cv_folds), repeats = as.integer(cv_repeats),
+        seed = as.integer(cv_seed)) else NULL,
       method       = method,
       call         = cl
     ),
@@ -262,8 +313,14 @@ fitverse <- function(x,
     cat(sprintf("  Parameters  : %s\n",
                 format_params(best_fit$params, digits = 4,
                               labels = entry$param_labels)))
-    cat(sprintf("  AIC         : %-12.4f  BIC        : %.4f\n",
-                best_fit$aic, best_fit$bic))
+    if (identical(criterion, "CV_LOG_SCORE")) {
+      rr <- ranking[ranking$FitKey == fit_list_key(best_fit$dist_key, best_fit$method), , drop = FALSE]
+      if (nrow(rr)) cat(sprintf("  CV log score: %.4f\n", rr$CV_LOG_SCORE[1]))
+    } else if (identical(criterion, "BIC")) {
+      cat(sprintf("  BIC         : %.4f\n", best_fit$bic))
+    } else {
+      cat(sprintf("  AIC         : %.4f\n", best_fit$aic))
+    }
     cat(gof_line)
     cat(sprintf("  %s\n\n", .fv_rule))
   }
@@ -286,8 +343,16 @@ fitverse <- function(x,
 #' A convenience wrapper around \code{\link{fitverse}()} that suppresses the
 #' plot and returns only the ranking table - useful for a quick comparison.
 #'
-#' @inheritParams fitverse
-#' @return A data frame ranking all fitted distributions by AIC (or BIC).
+#' @param x Numeric vector of observations.
+#' @param dists Distribution keys, or "all".
+#' @param method One or more of "MLE", "MOM", and "LMOM".
+#' @param criterion "AIC", "BIC", or "CV_LOG_SCORE"; NULL selects a default.
+#' @param cv_folds Number of cross-validation folds.
+#' @param cv_repeats Number of repeated partitions.
+#' @param cv_seed Seed for the fold partitions.
+#' @param xlab Label for the data variable.
+#' @param verbose Logical, whether to print progress.
+#' @return A data frame ranking fits by the selected criterion.
 #' @export
 #' @examples
 #' set.seed(1)
@@ -296,7 +361,10 @@ fitverse <- function(x,
 compare_dists <- function(x,
                           dists     = "all",
                           method    = "MLE",
-                          criterion = "AIC",
+                          criterion = NULL,
+                          cv_folds = 5L,
+                          cv_repeats = 2L,
+                          cv_seed = 1L,
                           xlab      = "x",
                           verbose   = TRUE) {
 
@@ -304,6 +372,9 @@ compare_dists <- function(x,
                   dists     = dists,
                   method    = method,
                   criterion = criterion,
+                  cv_folds = cv_folds,
+                  cv_repeats = cv_repeats,
+                  cv_seed = cv_seed,
                   xlab      = xlab,
                   plot      = FALSE,
                   verbose   = verbose)

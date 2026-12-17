@@ -13,8 +13,8 @@
 #   University of the South Pacific, Fiji
 #
 # Package : FitVerse
-# Version : 1.0-1
-# Date    : 2026-06-17
+# Version : 1.1-0
+# Date    : 2026-12-12
 # License : GPL (>= 3)
 # ============================================================
 
@@ -208,6 +208,14 @@ has_pkg <- function(pkg, feature = NULL) {
 #' @return The result of evaluating \code{expr}, or NULL on error/warning-as-error.
 #' @keywords internal
 safe_fit <- function(expr, dist_name, method) {
+  # Time limit per fit (seconds). A single slow or non-terminating optimiser
+  # must not block the whole run. Set options(FitVerse.fit_timeout = Inf) to
+  # switch the limit off.
+  limit <- suppressWarnings(as.numeric(getOption("FitVerse.fit_timeout", 60)))
+  if (length(limit) == 1L && is.finite(limit) && limit > 0) {
+    setTimeLimit(elapsed = limit, transient = TRUE)
+    on.exit(setTimeLimit(elapsed = Inf, transient = FALSE), add = TRUE)
+  }
   # IMPORTANT: use withCallingHandlers for warnings (non-terminating - execution
   # continues and the return value is still captured) wrapped inside tryCatch
   # for errors (terminating).  The old pattern of catching warnings in tryCatch
@@ -219,7 +227,9 @@ safe_fit <- function(expr, dist_name, method) {
     ),
     error = function(e) {
       raw <- conditionMessage(e)
-      friendly <- if (grepl("error code [67]|did not converge|optim",
+      friendly <- if (grepl("time limit", raw, ignore.case = TRUE)) {
+        "fit exceeded the time limit and was stopped"
+      } else if (grepl("error code [67]|did not converge|optim",
                             raw, ignore.case = TRUE)) {
         "optimizer did not converge for this dataset"
       } else if (grepl("non-finite|infinite|NaN", raw, ignore.case = TRUE)) {

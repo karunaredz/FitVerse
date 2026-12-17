@@ -1,9 +1,8 @@
 Version: 1.0
-ProjectId: 6c2ba13b-55fc-45f2-985d-2c82e40026f9
 
-RestoreWorkspace: Default
-SaveWorkspace: Default
-AlwaysSaveHistory: Default
+RestoreWorkspace: No
+SaveWorkspace: No
+AlwaysSaveHistory: No
 
 EnableCodeIndexing: Yes
 UseSpacesForTab: Yes

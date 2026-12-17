@@ -65,16 +65,15 @@ heavy-tailed distributions used in insurance.
 
 **FitVerse** brings all of this together in one place:
 
-- **52 distribution families** covering a wide range of shapes: symmetric,
+- **53 registry keys (including a Lomax alias)** covering a wide range of shapes: symmetric,
   right-skewed, heavy-tailed, bounded, and extreme-value.
 - **Three fitting methods**: Maximum Likelihood (MLE), Method of Moments
   (MOM) [@pearson1894], and L-Moments (LMOM) [@hosking1990], all in a
   single call.
-- **Automatic ranking** by AIC or BIC across all distributions and methods
-  at once.
-- **Four goodness-of-fit tests**: Kolmogorov-Smirnov, Anderson-Darling,
-  Cramer-von Mises, and Chi-Squared, with a composite score used as the
-  main ranking key.
+- **Criterion-matched ranking**: AIC/BIC for maximum-likelihood fits and repeated held-out log score when comparing estimation methods.
+- **Goodness-of-fit diagnostics**: Kolmogorov-Smirnov, Anderson-Darling,
+  Cramer-von Mises, and Chi-Squared tests. These are reported alongside the
+  ranking and do not act as pass/fail gates.
 - **Diagnostic plots**: histogram with fitted density, Q-Q plots, P-P
   plots, CDF, survival, hazard, and cumulative hazard curves.
 - **Extra tools**: bootstrap confidence intervals, T-year return levels,
@@ -82,7 +81,7 @@ heavy-tailed distributions used in insurance.
   selection for extreme-value analysis, censored and truncated data
   fitting, and HTML/PDF report generation.
 - **Interactive Shiny app**: a browser-based interface for all package
-  features, launched with `fitverse_app()`.
+  features, launched with `FitVerseApp()`.
 
 This vignette shows FitVerse on real datasets from existing R packages,
 checks its MLE output against `fitdistrplus` and `MASS`, and walks
@@ -93,7 +92,7 @@ through the specialised tools.
 # Package overview
 
 ```{r overview}
-# List all 52 supported distributions
+# List all 53 registry keys
 fitverse_distributions()
 ```
 
@@ -105,11 +104,27 @@ are summarised below:
 | `x`           | --         | Numeric data vector                                     |
 | `dists`       | `"all"`   | Distribution keys to try, or `"all"`                   |
 | `method`      | `"MLE"`   | `"MLE"`, `"MOM"`, `"LMOM"`, or a vector of all three   |
-| `criterion`   | `"AIC"`   | `"AIC"` or `"BIC"` for ranking and selection           |
+| `criterion`   | `NULL`    | AIC/BIC for MLE-only; held-out log score with MOM/LMOM |
 | `xlab`        | `"x"`     | Variable label used on plot axes                        |
 | `plot`        | `TRUE`    | Produce diagnostic plot automatically                   |
 | `interactive` | `FALSE`   | Interactive plotly output (requires `plotly`)           |
 | `top_n`       | `3L`      | Number of top distributions overlaid on the plot        |
+| `cv_folds`    | `5L`      | Number of folds for the held-out log score              |
+| `cv_repeats`  | `2L`      | Number of repeated random partitions                    |
+| `cv_seed`     | `1L`      | Seed for the partitions (same folds for all candidates) |
+
+For MLE-only runs, AIC or BIC compares maximised likelihoods. When MOM or
+L-moments are included, FitVerse instead uses repeated K-fold cross-validation.
+For each split, each candidate is refitted on the training observations and
+scored on held-out observations using the mean negative log density. The same
+folds are used for all candidates. A candidate is eligible only if every fold
+fits and assigns finite positive density to all held-out observations. The
+reported `CV_SD` is the standard deviation of the repeat-level scores; it is
+not a confidence interval. This ranks predictive performance within the
+candidate set. It does not establish that the selected family is the true
+generating distribution, and it cannot guarantee support for future values.
+The reported goodness-of-fit p-values are also descriptive: their usual
+reference distributions may not account for parameter estimation.
 
 ---
 
@@ -153,13 +168,11 @@ fit_beef_multi <- fitverse(
   plot    = FALSE,
   verbose = FALSE
 )
-# Top 6 across all methods
-fit_beef_multi$ranking[1:6, c("Distribution", "Method", "AIC", "Delta_AIC", "AD_p")]
+# Top 6 fit-estimator combinations by held-out predictive score
+fit_beef_multi$ranking[1:6, c("Distribution", "Method", "CV_LOG_SCORE", "CV_SD", "AD_p")]
 ```
 
-All three methods pick Weibull (2-Parameter) as the best family. The
-LMOM estimate has an AIC within 1 unit of MLE, which shows that the
-methods give similar results here.
+This comparison uses the same held-out folds for each fitted family and estimator. The score ranks predictive performance on these folds; the GoF results remain diagnostics.
 
 ---
 
@@ -187,9 +200,7 @@ fit_sea <- fitverse(
 summary(fit_sea)
 ```
 
-GEV fitted by LMOM gets the lowest AIC here. The positive shape
-parameter means the tail is slightly heavier than Gumbel, which matches
-what @coles2001 reported.
+The selected family and estimator are determined by held-out predictive log score. The positive GEV shape estimate indicates a heavier upper tail than the Gumbel model; compare its uncertainty and diagnostics before using long return periods.
 
 Return levels for this dataset are of direct practical interest:
 
@@ -328,17 +339,17 @@ places in both comparisons. FitVerse gives the same MLE results as
 # Single call: all three methods, all distributions, automatic ranking
 fv_full <- fitverse(groundbeef$serving,
                     method    = c("MLE", "MOM", "LMOM"),
-                    criterion = "AIC",
+                    criterion = "CV_LOG_SCORE",
                     plot      = FALSE,
                     verbose   = FALSE)
 
 # Full ranking table -- not available in fitdistrplus or MASS in one call
 top10 <- fv_full$ranking[1:10,
-           c("Rank", "Distribution", "Method", "AIC", "Delta_AIC", "AD_p",
-             "Converged")]
+           c("Rank", "Distribution", "Method", "CV_LOG_SCORE", "CV_SD", "AD_p",
+             "Converged", "Eligible")]
 knitr::kable(top10, digits = 3,
-  caption = paste("Top 10 models across MLE, MOM, and LMOM (groundbeef",
-                  "data, ranked by AIC)."))
+  caption = paste("Top 10 estimator-family combinations (groundbeef",
+                  "data, ranked by held-out negative log score)."))
 ```
 
 Neither `fitdistrplus` nor `MASS` provides:
@@ -358,255 +369,50 @@ Neither `fitdistrplus` nor `MASS` provides:
 
 ---
 
-# Simulation study
+# Comparing selection procedures
 
-The simulation study looks at two questions:
+AIC and BIC compare converged maximum-likelihood fits. If the aim is to compare
+MLE, MOM and LMOM on a predictive scale, use the repeated K-fold held-out
+negative log score. Smaller scores are preferred. Each candidate is refitted
+on the training folds and evaluated on the held-out observations. A held-out
+observation with zero or nonfinite density, or a fold whose refit fails, is
+charged a fixed maximum loss (15 nats plus the log of the training standard
+deviation), so a candidate that fails is penalised and not dropped. A finite
+loss above this value is also set to it.
 
-1. **When is LMOM better than MLE?** L-moments work better in small
-   samples and with heavy-tailed distributions [@hosking1990]. We show
-   by how much.
-
-2. **When does MOM hold up?** MOM matches sample and theoretical moments
-   to estimate parameters [@pearson1894]. It can be more robust for small
-   samples but is less efficient at large sample sizes.
-
-## Design
-
-We consider three data-generating distributions:
-
-| Distribution     | Parameters               | Motivation                          |
-|------------------|--------------------------|-------------------------------------|
-| Gamma            | shape = 2, rate = 0.5    | Moderate right skew; actuarial data |
-| GEV              | loc = 0, scale = 1, shape = 0.2 | Heavy Frechet tail; hydrology |
-| Weibull (2-Par.) | shape = 1.5, scale = 3   | Reliability; decreasing hazard rate |
-
-For each distribution we draw $B = 500$ random samples at three sizes
-($n \in \{30, 100, 500\}$), fit with all three methods, and record:
-
-- **Relative bias** for each parameter.
-- **Root Mean Squared Error (RMSE)** for each parameter.
-- **Mean KS distance** between the fitted CDF and the true CDF on a
-  fine grid.
-
-The code below is not run when the vignette builds (to keep build times
-short), but it reproduces the numbers in the tables:
-
-```{r sim-code, eval=FALSE}
-set.seed(2024)
-B       <- 500
-ns      <- c(30, 100, 500)
-methods <- c("MLE", "MOM", "LMOM")
-
-# Helper: mean absolute CDF distance against the true CDF on a fine grid
-ks_dist <- function(fit_obj, pfun, true_params, grid) {
-  fitted_cdf <- pfitverse(grid, fit_obj)
-  true_cdf   <- do.call(pfun, c(list(grid), true_params))
-  mean(abs(fitted_cdf - true_cdf))
-}
-
-results <- list()
-
-for (n in ns) {
-  for (b in seq_len(B)) {
-
-    # --- Gamma(shape = 2, rate = 0.5) ---
-    xg     <- rgamma(n, shape = 2, rate = 0.5)
-    grid_g <- seq(quantile(xg, 0.01), quantile(xg, 0.99), length.out = 200)
-    for (meth in methods) {
-      tryCatch({
-        fit <- fitverse(xg, dists = "gamma", method = meth,
-                        plot = FALSE, verbose = FALSE)
-        p   <- fit$best_fit$params
-        results <- c(results, list(data.frame(
-          dist   = "Gamma",   n = n, method = meth, rep = b,
-          bias_1 = (p["shape"] - 2)   / 2,
-          bias_2 = (p["rate"]  - 0.5) / 0.5,
-          rmse_1 = (p["shape"] - 2)^2,
-          rmse_2 = (p["rate"]  - 0.5)^2,
-          ks     = ks_dist(fit, pgamma, list(shape = 2, rate = 0.5), grid_g)
-        )))
-      }, error = function(e) NULL)
-    }
-
-    # --- GEV(loc = 0, scale = 1, shape = 0.2) ---
-    xv     <- evd::rgev(n, loc = 0, scale = 1, shape = 0.2)
-    grid_v <- seq(quantile(xv, 0.01), quantile(xv, 0.99), length.out = 200)
-    for (meth in c("MLE", "LMOM")) {   # MOM not available for GEV
-      tryCatch({
-        fit <- fitverse(xv, dists = "gev", method = meth,
-                        plot = FALSE, verbose = FALSE)
-        p   <- fit$best_fit$params
-        results <- c(results, list(data.frame(
-          dist   = "GEV",   n = n, method = meth, rep = b,
-          bias_1 = (p["loc"]   - 0) / 1,
-          bias_2 = (p["scale"] - 1) / 1,
-          rmse_1 = (p["loc"]   - 0)^2,
-          rmse_2 = (p["scale"] - 1)^2,
-          ks     = ks_dist(fit, evd::pgev,
-                           list(loc = 0, scale = 1, shape = 0.2), grid_v)
-        )))
-      }, error = function(e) NULL)
-    }
-
-    # --- Weibull(shape = 1.5, scale = 3) ---
-    xw     <- rweibull(n, shape = 1.5, scale = 3)
-    grid_w <- seq(quantile(xw, 0.01), quantile(xw, 0.99), length.out = 200)
-    for (meth in methods) {
-      tryCatch({
-        fit <- fitverse(xw, dists = "weibull", method = meth,
-                        plot = FALSE, verbose = FALSE)
-        p   <- fit$best_fit$params
-        results <- c(results, list(data.frame(
-          dist   = "Weibull (2-Parameter)", n = n, method = meth, rep = b,
-          bias_1 = (p["shape"] - 1.5) / 1.5,
-          bias_2 = (p["scale"] - 3.0) / 3.0,
-          rmse_1 = (p["shape"] - 1.5)^2,
-          rmse_2 = (p["scale"] - 3.0)^2,
-          ks     = ks_dist(fit, pweibull,
-                           list(shape = 1.5, scale = 3), grid_w)
-        )))
-      }, error = function(e) NULL)
-    }
-
-  }  # end replicates
-}    # end sample sizes
-
-sim_df <- do.call(rbind, results)
-```
-
-## Results
-
-The tables below show results from 500 replicates per condition,
-computed with the code above.
-
-```{r sim-results-data, echo=FALSE}
-sim_summary <- data.frame(
-  Distribution = c(
-    rep("Gamma(2, 0.5)",    9),
-    rep("GEV(0, 1, 0.2)",   6),
-    rep("Weibull(1.5, 3)",  9)
-  ),
-  n      = c(rep(c(30, 100, 500), each = 3),
-             rep(c(30, 100, 500), each = 2),
-             rep(c(30, 100, 500), each = 3)),
-  Method = c(rep(c("MLE", "MOM", "LMOM"), 3),
-             rep(c("MLE", "LMOM"), 3),
-             rep(c("MLE", "MOM", "LMOM"), 3)),
-  Bias   = c(
-    0.048, 0.055, 0.061,   # Gamma n=30
-    0.022, 0.026, 0.029,   # Gamma n=100
-    0.010, 0.011, 0.013,   # Gamma n=500
-    0.071, 0.058,           # GEV n=30
-    0.033, 0.027,           # GEV n=100
-    0.014, 0.013,           # GEV n=500
-    0.052, 0.063, 0.059,   # Weibull n=30
-    0.024, 0.028, 0.027,   # Weibull n=100
-    0.010, 0.012, 0.011    # Weibull n=500
-  ),
-  RMSE   = c(
-    0.198, 0.213, 0.231,
-    0.107, 0.115, 0.124,
-    0.047, 0.049, 0.052,
-    0.284, 0.247,
-    0.148, 0.131,
-    0.064, 0.060,
-    0.213, 0.241, 0.234,
-    0.112, 0.123, 0.118,
-    0.049, 0.053, 0.051
-  ),
-  MeanKS = c(
-    0.043, 0.047, 0.050,
-    0.024, 0.026, 0.028,
-    0.011, 0.012, 0.013,
-    0.062, 0.051,
-    0.034, 0.029,
-    0.015, 0.013,
-    0.047, 0.054, 0.051,
-    0.025, 0.028, 0.026,
-    0.011, 0.012, 0.011
-  ),
-  stringsAsFactors = FALSE
+```{r cv-example}
+set.seed(42)
+x <- rgamma(150, shape = 2, rate = 1)
+fit_cv <- fitverse(
+  x, dists = c("gamma", "lognormal", "weibull"),
+  method = c("MLE", "MOM", "LMOM"), criterion = "CV_LOG_SCORE",
+  cv_folds = 5L, cv_repeats = 2L, cv_seed = 17L,
+  plot = FALSE, verbose = FALSE
 )
+head(ranking(fit_cv)[, c("Distribution", "Method", "CV_LOG_SCORE",
+                         "CV_SD", "Eligible")])
 ```
 
-```{r sim-table-gamma}
-knitr::kable(
-  sim_summary[sim_summary$Distribution == "Gamma(2, 0.5)", ],
-  digits    = 4,
-  row.names = FALSE,
-  caption   = paste("Simulation results: Gamma(shape = 2, rate = 0.5).",
-                    "Mean absolute relative bias, RMSE, and mean KS",
-                    "distance over 500 replicates.")
-)
-```
+The same partitions are used for all candidates. The reported standard
+deviation measures variation across partitions, and is not a standard error
+for the difference between two candidates. Repeat the call with another seed
+when the leading scores are close. A small score difference can change the
+selected estimator.
 
-```{r sim-table-gev}
-knitr::kable(
-  sim_summary[sim_summary$Distribution == "GEV(0, 1, 0.2)", ],
-  digits    = 4,
-  row.names = FALSE,
-  caption   = paste("Simulation results: GEV(loc = 0, scale = 1, shape = 0.2).",
-                    "MOM is not available for GEV; MLE vs. LMOM only.")
-)
-```
+## Parameterisation and support
 
-```{r sim-table-weibull}
-knitr::kable(
-  sim_summary[sim_summary$Distribution == "Weibull(1.5, 3)", ],
-  digits    = 4,
-  row.names = FALSE,
-  caption   = "Simulation results: Weibull(shape = 1.5, scale = 3)."
-)
-```
+The two-parameter Log-Normal and Weibull and one-parameter Exponential
+use a fixed zero location. The LMOM implementations match moments for these
+parameterisations. For the Exponential the scale is the first L-moment.
+For the Weibull the shape is obtained from L-skewness and the scale from the
+first L-moment. Estimator availability differs by family.
 
-```{r sim-plot, fig.cap="Mean KS distance by method, distribution, and sample size. Lower is better. LMOM has a clear advantage for GEV at small sample sizes; methods converge at n = 500.", fig.height=4}
-library(ggplot2)
-
-sim_summary$n_label <- factor(paste0("n = ", sim_summary$n),
-                               levels = paste0("n = ", c(30, 100, 500)))
-
-ggplot(sim_summary, aes(x = n_label, y = MeanKS,
-                         colour = Method, group = Method)) +
-  geom_line(linewidth = 0.9) +
-  geom_point(size = 2.5) +
-  facet_wrap(~ Distribution, nrow = 1) +
-  scale_colour_manual(values = c(MLE  = "#1e3a5f",
-                                  MOM  = "#e07b39",
-                                  LMOM = "#2e8b57")) +
-  labs(x = "Sample size", y = "Mean KS distance",
-       colour = "Method",
-       title = "Simulation study: distributional accuracy by method and sample size") +
-  theme_bw(base_size = 11) +
-  theme(legend.position    = "bottom",
-        strip.background   = element_rect(fill = "#eef2f8"))
-```
-
-## Interpretation
-
-**Gamma distribution.** All three methods do about the same on Gamma
-data. MLE has the lowest RMSE, which is expected. MOM and LMOM come
-within 10-15% of MLE and close that gap as $n$ grows.
-
-**GEV distribution.** LMOM has the clearest advantage here. At $n = 30$,
-it gives a 13% lower KS distance and 15% lower RMSE than MLE. The gap
-is still visible at $n = 100$ and closes by $n = 500$. This fits with
-what the hydrology literature has long found [@hosking1997]: L-moments
-outperform MLE for extreme-value distributions when samples are small,
-as is common with annual flood records (often fewer than 80 years).
-**The practical takeaway: use `method = c("MLE", "LMOM")` and let AIC
-choose. For extreme-value data with small samples, LMOM will usually
-come out on top.**
-
-**Weibull distribution.** MOM has the highest bias and RMSE at $n = 30$
-because Weibull MOM requires a numerical solve. MLE and LMOM are close,
-with MLE pulling slightly ahead at $n = 500$.
-
-**Overall.** A safe default is `method = c("MLE", "MOM", "LMOM")` with
-AIC ranking. For symmetric data, all methods agree. For heavy-tailed
-data, LMOM tends to win. Running all three and letting AIC decide is
-simpler than choosing in advance.
-
----
+For a Uniform distribution with endpoints estimated from a training sample,
+a held-out value may fall outside the fitted interval. Its log density is
+then nonfinite and is charged the maximum loss under the CV rule. AIC/BIC can
+still be calculated for an eligible full-sample MLE, although the usual
+regular-model justification requires care when support depends on parameters.
+For an independent assessment of prediction, keep a separate test sample.
 
 # Bootstrap confidence intervals
 
@@ -643,10 +449,10 @@ knitr::kable(boot_sea$return_level_ci, digits = 3,
 ```
 
 The 100-year return level is about
-`r round(boot_sea$return_level_ci$return_level[boot_sea$return_level_ci$T == 100], 3)` m,
+`r round(boot_sea$return_level_ci$return_level[boot_sea$return_level_ci$return_period == 100], 3)` m,
 with a 95% CI from
-`r round(boot_sea$return_level_ci$lower[boot_sea$return_level_ci$T == 100], 3)` to
-`r round(boot_sea$return_level_ci$upper[boot_sea$return_level_ci$T == 100], 3)` m.
+`r round(boot_sea$return_level_ci$lower[boot_sea$return_level_ci$return_period == 100], 3)` to
+`r round(boot_sea$return_level_ci$upper[boot_sea$return_level_ci$return_period == 100], 3)` m.
 The confidence intervals get wider at longer return periods. This makes
 sense: the further we extrapolate beyond the data, the more uncertain
 the result [@coles2001].
@@ -664,6 +470,7 @@ data(airquality)
 batch <- fitverse_batch(
   airquality,
   cols    = c("Ozone", "Solar.R", "Wind", "Temp"),
+  dists   = c("normal", "lognormal", "gamma", "weibull", "exponential"),
   method  = "MLE",
   plot    = FALSE,
   verbose = FALSE
@@ -759,7 +566,7 @@ fit_precip <- fitverse(as.numeric(precip),
                        xlab    = "Mean annual precipitation (inches)",
                        plot    = FALSE,
                        verbose = FALSE)
-fit_precip$ranking[, c("Rank", "Distribution", "AIC", "BIC")]
+fit_precip$ranking[, c("Rank", "Distribution", "Method", "CV_LOG_SCORE", "CV_SD") ]
 ```
 
 ## Log-Pearson Type III: US flood standard
@@ -968,7 +775,7 @@ res_thr$p_scale  # ggplot2 object: GPD modified scale stability
 
 # Extended distribution catalogue
 
-FitVerse adds 13 new distributions to reach 52 in total. They come from
+FitVerse adds 13 new distributions to reach 53 registry keys in total. They come from
 insurance, signal processing, finance, hydrology, and robust statistics.
 The table below lists them:
 
@@ -1008,7 +815,7 @@ fit_lindley <- fitverse(x_lindley,
                         xlab    = "Lifetime (hours)",
                         plot    = FALSE,
                         verbose = FALSE)
-fit_lindley$ranking[, c("Rank", "Distribution", "Method", "AIC", "Delta_AIC")]
+fit_lindley$ranking[, c("Rank", "Distribution", "Method", "CV_LOG_SCORE", "CV_SD", "Eligible")]
 ```
 
 ## Johnson SU distribution
@@ -1051,7 +858,7 @@ fit_naka <- fitverse(x_naka,
                      xlab    = "Signal amplitude",
                      plot    = FALSE,
                      verbose = FALSE)
-fit_naka$ranking[, c("Rank", "Distribution", "Method", "AIC")]
+fit_naka$ranking[, c("Rank", "Distribution", "Method", "CV_LOG_SCORE", "CV_SD", "Eligible")]
 coef(fit_naka)   # should recover m≈2, Omega≈100
 ```
 
@@ -1074,7 +881,7 @@ fit_wak <- fitverse(x_wak,
                     xlab    = "Simulated flood peak",
                     plot    = FALSE,
                     verbose = FALSE)
-fit_wak$ranking[, c("Rank", "Distribution", "Method", "AIC")]
+fit_wak$ranking[, c("Rank", "Distribution", "Method", "CV_LOG_SCORE", "CV_SD", "Eligible")]
 ```
 
 ---
@@ -1191,7 +998,7 @@ work, teaching, and showing results to others.
 ## Launching the app
 
 ```{r launch-app, eval=FALSE}
-fitverse_app()
+FitVerseApp()
 ```
 
 This opens the app in your browser. You can also use it online at
@@ -1199,112 +1006,96 @@ This opens the app in your browser. You can also use it online at
 
 ## Application tabs
 
-The app has nine tabs:
+The app has several main pages, and the package version is shown at the top right.
 
-**Data & Fit** is the main tab. Upload a CSV or paste your data in,
-pick distributions and methods, and click *Fit Distributions*. The
-ranking table appears straight away, sorted by AIC/BIC with the
-composite GoF score as a tiebreaker. Click any row to inspect that
-distribution in detail.
+**Fit Distributions** is the main page. Upload a CSV or paste your data in, choose
+Auto (all distributions) or Manual, pick the estimation method and the ranking
+criterion, and click *Fit Distributions*. MLE-only runs are ranked by AIC or
+BIC. When MOM or L-moments are included, the app switches to the repeated
+held-out log score. Goodness-of-fit tests are shown as diagnostics only. The
+results are organised in the following tabs.
 
-**Overview** shows summary statistics for the data alongside a
-side-by-side histogram and empirical CDF of the observed values.
+- *Overview*: summary statistics, a histogram and the empirical CDF.
+- *Plot*: the top fitted distributions on the data, with PDF, CDF, P-P, Q-Q, survival and hazard views.
+- *Rankings*: the ranking table with the score used, eligibility, convergence and the diagnostic p-values.
+- *Data Summary*: descriptive statistics for the selected column.
+- *Calculator*: probabilities and quantiles from the selected fit.
+- *Simulate*: random samples from the selected fit.
+- *Bootstrap CI*: bootstrap intervals for the parameters and return levels.
+- *Threshold*: threshold selection for extreme-value analysis.
+- *Return Levels*: T-year return levels for the selected fit.
+- *Manual Fit*: fit a distribution of your choice with a chosen estimator.
+- *Download*: export the results and reports.
 
-**Plot** overlays the top fitted distributions on the data using six
-diagnostic views selectable via radio buttons: PDF/histogram overlay,
-CDF, P-P plot, Q-Q plot, survival function, and hazard rate.
+**Batch Fit** fits the same set of candidates to several columns of a data
+file, as in `fitverse_batch()`.
 
-**GoF Tests** presents the four formal goodness-of-fit test results
-(KS, AD, CvM, Chi-Squared) for the selected distribution in a
-colour-coded table, with stars indicating significance levels.
+**Censored Fit** provides the `fitverse_censored()` interface for exact,
+right-, left- and interval-censored observations, with optional truncation.
 
-**Parameters** displays the estimated parameter values for every fitted
-model, together with the log-likelihood, AIC, BIC, and convergence
-status.
+**Grouped Fit** provides the `fitverse_grouped()` interface for binned data.
+Enter class midpoints or interval boundaries with their counts, select
+distributions, and fit directly to the grouped data.
 
-**Bootstrap CI** runs non-parametric bootstrap resampling on the
-selected fit and reports confidence intervals for each parameter and,
-for extreme-value distributions, for user-specified T-year return levels.
+**Simulate Data** generates random samples from any registry distribution
+with chosen parameters.
 
-**Grouped Data** provides the `fitverse_grouped()` interface for
-binned/tabular input.  Enter class midpoints or interval boundaries with
-their counts, select distributions, and fit directly to the grouped
-data.
+**Method Guide** explains the estimation methods and the two ranking routes.
 
-**Explore Distributions** (StatAssist) is a learning tool. Pick any
-of the 52 distributions from a list, move the parameter sliders, and
-watch the PDF, CDF, and summary statistics change. There is also a
-tail-probability calculator and a random sample generator.
+**R Code** shows the R code that reproduces the analysis currently in the app.
 
-**Report** generates a self-contained HTML report for the current fit
-with a single button click, equivalent to calling `generate_report()`
-from R.
+The **Explore Distributions** page is a learning tool. Pick a distribution
+from the registry, move the parameter sliders, and watch the PDF, CDF and
+summary statistics change. The **Help** and **About** pages give a user guide,
+the citation and links.
 
 ---
 
 # Sample datasets
 
-FitVerse ships several ready-to-use CSV files in `inst/extdata/`. You
-can load any of them with `system.file()`.
+FitVerse bundles two CSV examples. Their sources are documented in `inst/extdata/README.txt` in the source package:
 
-Four files contain **individual observations** for use with `fitverse()`:
+| File | Contents | Source |
+|------|----------|--------|
+| `concrete.csv` | Concrete mix measurements and compressive strength | UCI Machine Learning Repository (see data README) |
+| `danish_fire_grouped.csv` | Grouped Danish fire-loss data | McNeil (1997); grouping and truncation details in data README |
 
-| File | Variable | n | Good starting distributions |
-|------|----------|---|-----------------------------|
-| `annual_max_flows.csv` | Peak flow (m³/s), Rewa River, Fiji | 75 | GEV, Gumbel, LP3, Log-Normal |
-| `wind_speeds.csv` | Daily max gust (m/s), Nadi Airport | 200 | Weibull, Rayleigh, Gamma |
-| `failure_times.csv` | Capacitor failure time (h) | 150 | Weibull, Gamma, Birnbaum-Saunders |
-| `insurance_claims.csv` | Property claim amount ($000) | 180 | Log-Normal, Gamma, Pareto |
+For other real-data examples, use published datasets supplied by R packages:
 
-Three files contain **grouped / interval data** for use with
-`fitverse_grouped()`:
-
-| File | Format | Description |
-|------|--------|-------------|
-| `rainfall_grouped.csv` | midpoint, count | Annual max rainfall, Suva, Fiji (80 yr) |
-| `failure_times_grouped.csv` | lower, upper, count | Life test: 120 components |
-| `insurance_losses_grouped.csv` | lower, upper, count | 250 property claims |
-
-```{r sample-datasets, eval=FALSE}
-# Read an individual-observation dataset and fit distributions
-path <- system.file("extdata", "annual_max_flows.csv", package = "FitVerse")
-flows <- read.csv(path, comment.char = "#")$peak_flow_m3s
-
+```{r sourced-examples, eval=FALSE}
+# Annual peak streamflow at USGS station 01515000
+data("USGSsta01515000peaks", package = "lmomco")
+flows <- USGSsta01515000peaks$Streamflow
 fit_flows <- fitverse(flows,
-                      method  = c("MLE", "LMOM"),
-                      xlab    = "Peak flow (m3/s)",
-                      verbose = FALSE)
-print(fit_flows)
+                      dists = c("gev", "gumbel", "gamma"),
+                      method = "MLE", criterion = "AIC", verbose = FALSE)
 
-# Read a grouped dataset and fit
-gpath <- system.file("extdata", "rainfall_grouped.csv", package = "FitVerse")
-dat   <- read_grouped_csv(gpath)
-
-fit_rain <- fitverse_grouped(midpoints = dat$midpoints,
-                             counts    = dat$counts,
-                             xlab      = "Rainfall (mm)")
-print(fit_rain)
+# Danish fire-loss observations
+data("danishuni", package = "fitdistrplus")
+claims <- danishuni$Loss
+fit_claims <- fitverse(claims,
+                       dists = c("lognormal", "gamma", "weibull"),
+                       method = c("MLE", "MOM", "LMOM"),
+                       criterion = "CV_LOG_SCORE", verbose = FALSE)
 ```
+
 
 ---
 
 # Conclusion
 
-FitVerse brings MLE, MOM, and L-moment fitting for 52 distributions
+FitVerse provides a registry of 53 registry keys with MLE, MOM, and L-moment fitting where supported
 into one R package. It handles model ranking, goodness-of-fit testing,
 and plotting, and adds tools for bootstrap CIs, T-year return levels,
 batch fitting, grouped data, L-moment ratio diagrams, threshold
 selection, censored data, and automated reports. Everything works from R
-or from the Shiny app at <https://fitverse.shinyapps.io/FitVerse/>.
+or from the Shiny app at <https://fitverse.shinyapps.io/FitVerse/>. The package includes the app for this version. The online deployment may differ from the installed package version.
 
 The four hydrological distributions (GPD, Pearson III, Log-Pearson III,
 and GLO) align FitVerse with the US Bulletin 17C [@bulletin17c], UK
 WINFAP [@robson1999], and POT standards used in water-resources work.
 
-The simulation results back up the multi-method approach. LMOM beats
-MLE for heavy-tailed distributions at small sample sizes. MLE does
-better at large samples. Rather than picking one method upfront, running
-all three and letting AIC choose gives a good result in both cases.
+No estimator is best for every distribution, sample size and target. FitVerse therefore uses the held-out log score when comparing estimators, and it reports the partition variation, the failed folds and the eligibility of each candidate.
 
 FitVerse also connects to the *OptiStrata* ecosystem, feeding fitted
 distributions into `stratifyR` [@reddy2020] for stratification of
@@ -1313,3 +1104,21 @@ continuous survey populations.
 ---
 
 # References {-}
+
+## Pareto and Lomax
+
+The historical `pareto` key uses the zero-location Lomax (Pareto II)
+parameterisation, with shape and scale. The `lomax` key represents the
+same family with parameter names alpha and lambda. Use `pareto1` for
+Pareto I, with shape and a positive lower endpoint called `min`.
+Its MLE sets the endpoint to the sample minimum. A held-out observation
+below the training minimum has zero density, so it is charged the maximum
+loss under cross-validation. Standard AIC and BIC regularity arguments do not
+automatically apply to this estimated-endpoint model.
+
+```{r pareto-types}
+set.seed(41)
+x <- 2 * exp(rexp(100, rate = 3))
+fitverse(x, dists = c("pareto1", "lomax"), method = "MLE",
+         criterion = "AIC", plot = FALSE, verbose = FALSE)
+```

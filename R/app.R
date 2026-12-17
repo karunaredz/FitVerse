@@ -14,8 +14,8 @@
 #   University of the South Pacific, Fiji
 #
 # Package : FitVerse
-# Version : 1.0-1
-# Date    : 2026-07-14
+# Version : 1.1-0
+# Date    : 2026-12-01
 # ============================================================
 
 #' Launch the FitVerse Interactive Shiny Application

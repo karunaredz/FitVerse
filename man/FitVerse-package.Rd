@@ -2,22 +2,27 @@
 \alias{FitVerse-package}
 \alias{FitVerse}
 \docType{package}
-\title{FitVerse: Parametric Distribution Fitting and Analysis}
+\title{FitVerse: Parametric distribution fitting and analysis}
 
 \description{
 FitVerse provides a unified, user-friendly interface for fitting parametric
 probability distributions to continuous univariate data.  The package supports
-\strong{52 distribution families} spanning symmetric, right-skewed, heavy-tailed,
+\strong{53 registry keys (including a Lomax alias)} spanning symmetric, right-skewed, heavy-tailed,
 bounded, and extreme-value shapes, and three estimation methods:
 \strong{Maximum Likelihood Estimation (MLE)},
 \strong{Method of Moments (MOM)}, and
 \strong{L-Moments (LMOM)}.
 
-Automatic best-fit selection is performed using AIC and BIC, supplemented by
-four goodness-of-fit tests: Kolmogorov-Smirnov (KS), Anderson-Darling (AD),
-Cramer-von Mises (CvM), and Chi-Squared.
+MLE fits for individual observations are compared by AIC or BIC. Comparisons
+including MOM or L-moment estimates use repeated K-fold held-out negative log
+predictive density. Goodness-of-fit tests are diagnostics and do not determine
+the ranking; their usual p-value calibration may not account for parameter
+estimation. Grouped fits are ranked by grouped-likelihood MLE, and ordinary
+complete-sample tests are not applied to midpoint pseudo-observations. The
+package provides Kolmogorov-Smirnov (KS), Anderson-Darling (AD),
+Cramer-von Mises (CvM), and Chi-Squared diagnostics.
 
-Every fitted model produces a publication-quality diagnostic plot: a histogram
+Optional publication-quality diagnostic plots include a histogram
 overlaid with the fitted density curve and the estimated PDF formula annotated
 directly on the figure.  Additional diagnostic panels (Q-Q, P-P, CDF, Survival,
 Hazard, and Cumulative Hazard) are available via \code{plot.fitverse()}.
@@ -34,7 +39,7 @@ for optimal stratification of survey populations.
   \code{\link{fitverse_censored}}      \tab Fit distributions to censored data \cr
   \code{\link{fitverse_batch}}         \tab Fit all columns of a data frame \cr
   \code{\link{compare_dists}}          \tab Return the ranked comparison table only \cr
-  \code{\link{fitverse_distributions}} \tab List all 52 supported distributions \cr
+  \code{\link{fitverse_distributions}} \tab List all 53 supported keys \cr
 }
 }
 
@@ -61,7 +66,7 @@ for optimal stratification of survey populations.
 
 \section{Sample datasets}{
 \tabular{ll}{
-  \code{\link{FitVerse_datasets}} \tab Bundled CSV files for individual and grouped data \cr
+  \code{\link{FitVerse_datasets}} \tab Two documented bundled example datasets \cr
   \code{\link{read_grouped_csv}}  \tab Read a grouped-data CSV into list format \cr
 }
 }
@@ -79,7 +84,7 @@ for optimal stratification of survey populations.
 }
 }
 
-\section{Supported distributions (52 families)}{
+\section{Supported distributions (53 keys)}{
 \tabular{lll}{
   \strong{Shape}   \tab \strong{Distribution}                  \tab \strong{Key} \cr
   Symmetric        \tab Normal                                  \tab \code{normal} \cr
@@ -180,7 +185,7 @@ fit <- fitverse(x,
 
 print(fit)
 
-## See all 52 supported distributions
+## See all 53 supported keys
 fitverse_distributions()
 }
 

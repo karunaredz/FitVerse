@@ -67,7 +67,7 @@ A single character string containing the JSON representation of \code{x}.
 if (requireNamespace("jsonlite", quietly = TRUE)) {
   set.seed(42)
   x <- rgamma(300, shape = 2, rate = 0.5)
-  fit <- fitverse(x, plot = FALSE, verbose = FALSE)
+  fit <- fitverse(x, dists = c("gamma", "lognormal"), plot = FALSE, verbose = FALSE)
 
   json_str <- to_json(fit)
   cat(substr(json_str, 1, 400))

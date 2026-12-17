@@ -2,22 +2,24 @@
 % Please edit documentation in R/model_selection.R
 \name{build_ranking_table}
 \alias{build_ranking_table}
-\title{Summarise all fit results into a ranked comparison table}
+\title{Summarise and rank fitted models}
 \usage{
-build_ranking_table(fits, criterion = "AIC")
+build_ranking_table(fits, criterion = "AIC", cv_scores = NULL)
 }
 \arguments{
-\item{fits}{Named list of fit-result lists (from fit_mle/mom/lmom).}
+\item{fits}{Named list of fit-result lists.}
 
-\item{criterion}{Character, either "AIC" (default) or "BIC".}
+\item{criterion}{AIC, BIC, or CV_LOG_SCORE.}
+
+\item{cv_scores}{Optional data frame returned by cross_validated_log_score.}
 }
 \value{
-A data frame ranked by GoF tier then AIC/BIC (GoF composite score
-  as final tiebreaker), with columns: Rank, Distribution, Method, N_params,
-  LogLik, AIC, Delta_AIC, BIC, Delta_BIC, KS_p, AD_p, ChiSq_p,
-  GoF_group, Converged, dist_key
+Ranked data frame.
 }
 \description{
-Summarise all fit results into a ranked comparison table
+AIC and BIC are available only for likelihood estimates (MLE). When the
+requested criterion is CV_LOG_SCORE, candidates are ordered by repeated
+K-fold held-out negative log predictive density. Lower values are preferred.
+Goodness-of-fit test results remain in the table as diagnostics.
 }
 \keyword{internal}

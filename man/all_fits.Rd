@@ -28,8 +28,9 @@ A named list of fit results, one per distribution attempted.
 \donttest{
   set.seed(1)
   x    <- rgamma(200, shape = 2, rate = 0.5)
-  fit  <- fitverse(x)
+  fit  <- fitverse(x, dists = c("gamma", "lognormal"), plot = FALSE, verbose = FALSE)
   fits <- all_fits(fit)
+  stopifnot(is.list(fits), length(fits) > 0L)
   length(fits)
 }
 }

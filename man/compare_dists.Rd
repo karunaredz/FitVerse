@@ -13,7 +13,10 @@ do not need the fitted-object infrastructure.
 compare_dists(x,
               dists     = "all",
               method    = "MLE",
-              criterion = "AIC",
+              criterion = NULL,
+              cv_folds = 5L,
+              cv_repeats = 2L,
+              cv_seed = 1L,
               xlab      = "x",
               verbose   = TRUE)
 }
@@ -29,13 +32,15 @@ compare_dists(x,
   }
   \item{method}{
     Character vector: one or more of \code{"MLE"}, \code{"MOM"},
-    \code{"LMOM"}.  All results are combined into a single table when
-    multiple methods are specified.
+    \code{"LMOM"}. Multiple estimators are compared by held-out log score.
   }
   \item{criterion}{
-    \code{"AIC"} (default) or \code{"BIC"}: the criterion by which rows
-    are sorted.
+    \code{"AIC"}, \code{"BIC"}, or \code{"CV_LOG_SCORE"}. If omitted,
+    defaults to AIC for MLE-only and held-out log score when MOM/LMOM are used.
   }
+  \item{cv_folds}{Number of cross-validation folds. Default 5.}
+  \item{cv_repeats}{Number of fold repetitions. Default 2.}
+  \item{cv_seed}{Random seed for fold construction. Default 1.}
   \item{xlab}{
     Character: a label for the data variable, passed through to any
     downstream functions.  Default \code{"x"}.
@@ -46,18 +51,18 @@ compare_dists(x,
 }
 
 \details{
-\code{compare_dists()} calls the same internal fitting engine as
-\code{\link{fitverse}()} but skips GoF test computation, data-summary
-computation, and plotting.  It is therefore faster and better suited to
-exploratory screening of many distributions or methods.
+\code{compare_dists()} calls the same fitting and ranking engine as
+\code{\link{fitverse}()} and returns the ranking table without plotting.
 
 The returned data frame can be used directly with \code{\link[knitr]{kable}}
 or \code{\link[DT]{datatable}} for reporting.
 }
 
 \value{
-A data frame with one row per distribution-method combination, ordered by
-the chosen information criterion (ascending), with columns:
+A data frame with one row per distribution-method combination. AIC/BIC are
+available for MLE rows; held-out score columns are populated for
+cross-validation comparisons. Goodness-of-fit tests are not part of the
+ranking. The data frame contains columns including:
 
 \describe{
   \item{Rank}{Integer rank (1 = best).}

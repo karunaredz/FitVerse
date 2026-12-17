@@ -2,15 +2,13 @@
 % Please edit documentation in R/fit_lmom.R
 \name{.lmom_exponential}
 \alias{.lmom_exponential}
-\title{L-Moments: Exponential
-parexp returns: para = c(xi, alpha) where xi is location, alpha is scale
-R's dexp uses rate = 1/alpha (valid when xi ~= 0)}
+\title{L-Moments: one-parameter Exponential with location fixed at zero
+For this parameterisation, the first L-moment equals the scale.}
 \usage{
 .lmom_exponential(x, lmom, n)
 }
 \description{
-L-Moments: Exponential
-parexp returns: para = c(xi, alpha) where xi is location, alpha is scale
-R's dexp uses rate = 1/alpha (valid when xi ~= 0)
+L-Moments: one-parameter Exponential with location fixed at zero
+For this parameterisation, the first L-moment equals the scale.
 }
 \keyword{internal}

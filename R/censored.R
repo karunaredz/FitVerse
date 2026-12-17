@@ -40,7 +40,7 @@
 #   University of the South Pacific, Fiji
 #
 # Package : FitVerse
-# Version : 1.0-1
+# Version : 1.1-0
 # Date    : 2026-06-24
 # License : GPL (>= 3)
 # ============================================================
@@ -591,10 +591,17 @@ fitverse_censored <- function(x,
                                dists       = c("normal", "lognormal", "weibull",
                                                "exponential", "gamma",
                                                "loglogistic", "gumbel"),
+                               method      = "MLE",
                                criterion   = c("AIC", "BIC"),
                                n_starts    = 3L,
                                xlab        = "x",
                                draw        = TRUE) {
+
+  # Validate method: only MLE is supported for censored data
+  method <- toupper(trimws(method))
+  if (length(method) != 1L || !method %in% "MLE")
+    stop("fitverse_censored() currently supports only method = \"MLE\".",
+         call. = FALSE)
 
   criterion <- match.arg(criterion)
   dists     <- intersect(tolower(dists), names(.CENS_DISTS))

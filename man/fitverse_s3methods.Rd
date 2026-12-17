@@ -97,7 +97,7 @@ for extracting, displaying, and serialising fitted distribution results.
 \examples{
 set.seed(42)
 x <- rgamma(300, shape = 2, rate = 0.5)
-fit <- fitverse(x, plot = FALSE, verbose = FALSE)
+fit <- fitverse(x, dists = c("gamma", "lognormal"), plot = FALSE, verbose = FALSE)
 
 print(fit)
 coef(fit)

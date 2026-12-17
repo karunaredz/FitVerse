@@ -2,8 +2,11 @@
 #'
 #' Provides a unified interface for fitting parametric probability
 #' distributions to continuous univariate data.  The package supports
-#' 52 distribution families and three estimation methods (MLE, MOM,
-#' L-moments), with automatic AIC/BIC ranking, goodness-of-fit testing,
+#' 53 registry keys (including a Lomax alias) and three estimation methods (MLE, MOM,
+#' L-moments). AIC/BIC rank maximum-likelihood fits; repeated held-out
+#' log predictive scores compare estimators. Goodness-of-fit tests are
+#' reported as diagnostics rather than ranking gates.
+#' The package also provides
 #' bootstrap confidence intervals, return-level estimation, and a
 #' companion Shiny application (\code{FitVerseApp()}).
 #'

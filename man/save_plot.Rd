@@ -78,7 +78,7 @@ Invisibly returns the normalised path to the saved file (character).
 \donttest{
 set.seed(42)
 x <- rgamma(300, shape = 2, rate = 0.5)
-fit <- fitverse(x, plot = FALSE, verbose = FALSE)
+fit <- fitverse(x, dists = c("gamma", "lognormal"), plot = FALSE, verbose = FALSE)
 
 save_plot(fit, file = tempfile(fileext = ".png"))
 }

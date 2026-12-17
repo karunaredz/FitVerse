@@ -43,8 +43,8 @@
 #   University of the South Pacific, Fiji
 #
 # Package : FitVerse
-# Version : 1.0-1
-# Date    : 2026-06-17
+# Version : 1.1-0
+# Date    : 2026-12-12
 # License : GPL (>= 3)
 # ============================================================
 
@@ -395,34 +395,12 @@ fit_mom <- function(x, dist_key) {
 #'
 #' @keywords internal
 .mom_pareto <- function(x) {
-
-  n   <- length(x)
-  m   <- mean(x)
-  v   <- stats::var(x)
-  cv2 <- v / m^2
-
-  alpha <- 1 / cv2 + 2
-  if (alpha <= 2) {
-    message("  [FitVerse] Pareto MOM requires CV^2 < 1 (i.e., shape > 2) -- skipping.")
-    return(NULL)
-  }
-  theta  <- m * (alpha - 1) / alpha
-  params <- c(shape = alpha, scale = theta)
-
-  ll <- .loglik_from_params(x, "pareto", params)
-
-  list(
-    dist_key  = "pareto",
-    method    = "MOM",
-    params    = params,
-    loglik    = ll,
-    aic       = compute_aic(ll, 2L),
-    bic       = compute_bic(ll, 2L, n),
-    n_params  = 2L,
-    n         = n,
-    converged = TRUE,
-    fit_obj   = NULL
-  )
+  # The historical key uses the Lomax moments.
+  fit <- .mom_lomax(x)
+  if (is.null(fit)) return(NULL)
+  fit$dist_key <- "pareto"
+  fit$params <- stats::setNames(unname(fit$params), c("shape", "scale"))
+  fit
 }
 
 

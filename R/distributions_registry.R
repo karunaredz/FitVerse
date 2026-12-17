@@ -22,8 +22,8 @@
 #   University of the South Pacific, Fiji
 #
 # Package : FitVerse
-# Version : 1.0.1
-# Date    : 2026-06-17
+# Version : 1.1-0
+# Date    : 2026-12-01
 # License : GPL (>= 3)
 # ============================================================
 
@@ -668,7 +668,7 @@ FITVERSE_DIST_REGISTRY <- list(
 
   # -- 27. Pareto ------------------------------------------------------------
   pareto = list(
-    display_name  = "Pareto",
+    display_name  = "Lomax (Pareto II; alias pareto)",
     r_name        = "pareto",
     params        = c("shape", "scale"),
     param_labels  = c("alpha", "theta"),
@@ -681,10 +681,31 @@ FITVERSE_DIST_REGISTRY <- list(
     supports_mom  = TRUE,   # requires shape > 2 for finite variance
     supports_lmom = FALSE,
     lmomco_type   = NA_character_,
-    formula_text  = "f(x) = alphatheta^alpha / x^(alpha+1),  x>=theta",
-    plotmath_str  = "f(x)==frac(alpha*theta^alpha,x^{alpha+1})",
+    formula_text  = "f(x) = (shape/scale)(1+x/scale)^(-(shape+1)), x>=0",
+    plotmath_str  = "f(x)==frac(alpha*theta^alpha,(theta+x)^{alpha+1})",
     family        = "Heavy-tailed",
-    description   = "Power-law tail distribution; used for income, wealth, and insurance loss modelling."
+    description   = "Compatibility alias for the zero-location Lomax (Pareto II); see also lomax."
+  ),
+
+  # Pareto I with an estimated positive lower endpoint.
+  pareto1 = list(
+    display_name = "Pareto I",
+    r_name = "pareto1",
+    params = c("shape", "min"),
+    param_labels = c("alpha", "xm"),
+    lower = c(shape = 1e-9, min = 1e-9),
+    upper = c(shape = Inf, min = Inf),
+    start_fun = function(x) list(shape = 2, min = min(x)),
+    support = "positive",
+    package = "actuar",
+    supports_mle = TRUE,
+    supports_mom = FALSE,
+    supports_lmom = FALSE,
+    lmomco_type = NA_character_,
+    formula_text = "f(x) = shape * min^shape / x^(shape+1), x>=min",
+    plotmath_str = "f(x)==frac(alpha*x[m]^alpha,x^{alpha+1})",
+    family = "Heavy-tailed",
+    description = "Pareto I with an estimated lower endpoint and parameter-dependent support."
   ),
 
   # -- 28. Burr XII ----------------------------------------------------------

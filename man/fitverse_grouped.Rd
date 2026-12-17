@@ -20,7 +20,7 @@ fitverse_grouped(midpoints = NULL,
                  lower   = NULL,
                  upper   = NULL,
                  dists   = "auto",
-                 method  = "All",
+                 method  = "MLE",
                  xlab    = "x",
                  top_n   = 5L,
                  verbose = FALSE)
@@ -43,8 +43,9 @@ read_grouped_csv(file, sep = ",")
   \item{dists}{Character vector of distribution names to fit, or
     \code{"auto"} (default) to use all distributions in the FitVerse
     registry that support MLE.}
-  \item{method}{Fitting method: \code{"MLE"}, \code{"MOM"}, \code{"LMOM"},
-    or \code{"All"} (default).}
+  \item{method}{Fitting method: \code{"MLE"} (default), \code{"MOM"},
+    \code{"LMOM"}, or \code{"All"}. Grouped likelihood MLEs determine the
+    ranking; midpoint-based moment estimates are sensitivity fits only.}
   \item{xlab}{Character label for the data axis used in output summaries.
     Default \code{"x"}.}
   \item{top_n}{Integer: number of top-ranked distributions to include in

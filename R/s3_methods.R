@@ -21,7 +21,7 @@
 #   University of the South Pacific, Fiji
 #
 # Package : FitVerse
-# Version : 1.0-3
+# Version : 1.1-0
 # Date    : 2026-11-13
 # License : GPL (>= 3)
 # ============================================================
@@ -51,8 +51,13 @@ print.fitverse <- function(x, ...) {
   }
   cat("\n")
   cat(sprintf("  Log-likelihood : %10.4f\n", fit$loglik))
-  cat(sprintf("  AIC            : %10.4f\n", fit$aic))
-  cat(sprintf("  BIC            : %10.4f\n", fit$bic))
+  if (identical(toupper(fit$method), "MLE")) {
+    cat(sprintf("  AIC            : %10.4f\n", fit$aic))
+    cat(sprintf("  BIC            : %10.4f\n", fit$bic))
+  } else if (identical(x$criterion, "CV_LOG_SCORE")) {
+    row <- x$ranking[x$ranking$FitKey == fit_list_key(fit$dist_key, fit$method), , drop = FALSE]
+    if (nrow(row)) cat(sprintf("  CV log score   : %10.4f\n", row$CV_LOG_SCORE[1]))
+  }
 
   # GoF summary
   if (!is.null(fit$gof)) {
@@ -80,13 +85,27 @@ print.fitverse <- function(x, ...) {
 #' @method summary fitverse
 #' @noRd
 summary.fitverse <- function(object, top_n = 10L, ...) {
-  tbl <- head(object$ranking, top_n)
+  tbl      <- head(object$ranking, top_n)
+  best     <- object$best_fit
+  entry    <- get_dist_entry(best$dist_key)
   out <- structure(
     list(
       object       = object,
       top_n        = top_n,
       data_summary = object$data_summary,
-      ranking      = tbl
+      ranking      = tbl,
+      # Convenience accessors matching documented usage patterns
+      best_dist    = list(
+        distribution = entry$display_name,
+        method       = best$method,
+        params       = best$params,
+        loglik       = best$loglik,
+        aic          = if (identical(toupper(best$method), "MLE")) best$aic else NA_real_,
+        bic          = if (identical(toupper(best$method), "MLE")) best$bic else NA_real_,
+        n_params     = best$n_params,
+        converged    = best$converged
+      ),
+      gof          = best$gof
     ),
     class = "fitverse_summary"
   )
@@ -130,8 +149,10 @@ print.fitverse_summary <- function(x, ...) {
 
   # Ranking table
   tbl       <- x$ranking
-  show_cols <- c("Rank", "Distribution", "Method", "AIC", "Delta_AIC",
-                 "BIC", "KS_p", "AD_p")
+  score_cols <- if (identical(object$criterion, "CV_LOG_SCORE"))
+    c("CV_LOG_SCORE", "CV_SD", "CV_Failures") else c("AIC", "Delta_AIC", "BIC")
+  show_cols <- c("Rank", "Distribution", "Method", score_cols,
+                 "KS_p", "AD_p", "Eligible")
   show_cols <- show_cols[show_cols %in% names(tbl)]
   cat("\n  Full ranking table (top", nrow(tbl), "models):\n\n")
   print(tbl[, show_cols], row.names = FALSE)
@@ -175,6 +196,8 @@ logLik.fitverse <- function(object, ...) {
 #' @noRd
 AIC.fitverse <- function(object, ..., k = 2) {
   fit <- object$best_fit
+  if (!identical(toupper(fit$method), "MLE"))
+    stop("AIC is defined for the maximum-likelihood fit only; this object selected a non-MLE fit.", call. = FALSE)
   k * fit$n_params - 2 * fit$loglik
 }
 
@@ -185,7 +208,10 @@ AIC.fitverse <- function(object, ..., k = 2) {
 #' @method BIC fitverse
 #' @noRd
 BIC.fitverse <- function(object, ...) {
-  object$best_fit$bic
+  fit <- object$best_fit
+  if (!identical(toupper(fit$method), "MLE"))
+    stop("BIC is defined for the maximum-likelihood fit only; this object selected a non-MLE fit.", call. = FALSE)
+  fit$bic
 }
 
 
@@ -216,8 +242,8 @@ as.list.fitverse <- function(x, ...) {
       method       = bf$method,
       params       = as.list(bf$params),
       loglik       = bf$loglik,
-      aic          = bf$aic,
-      bic          = bf$bic,
+      aic          = if (identical(toupper(bf$method), "MLE")) bf$aic else NA_real_,
+      bic          = if (identical(toupper(bf$method), "MLE")) bf$bic else NA_real_,
       n_params     = bf$n_params,
       converged    = bf$converged,
       gof          = gof_list
@@ -227,6 +253,7 @@ as.list.fitverse <- function(x, ...) {
     n            = x$n,
     xlab         = x$xlab %||% "x",
     criterion    = x$criterion,
+    cv_settings  = x$cv_settings,
     method       = x$method
   )
 }
@@ -265,6 +292,14 @@ ranking.fitverse <- function(object, ...) {
 }
 
 
+#' @export
+#' @method ranking fitverse_censored
+#' @noRd
+ranking.fitverse_censored <- function(object, ...) {
+  object$rankings
+}
+
+
 # -- all_fits() accessor -------------------------------------------------------
 
 #' @export
@@ -275,7 +310,7 @@ all_fits <- function(object, ...) UseMethod("all_fits")
 #' @method all_fits fitverse
 #' @noRd
 all_fits.fitverse <- function(object, ...) {
-  object$fits
+  object$all_fits
 }
 
 

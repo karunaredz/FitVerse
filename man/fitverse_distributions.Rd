@@ -3,10 +3,10 @@
 \title{List All Distributions Supported by FitVerse}
 
 \description{
-Returns a data frame describing all 52 probability distributions that
+Returns a data frame describing all 53 registry keys that
 \pkg{FitVerse} can fit, including their distribution keys, full names,
 number of parameters, support, available estimation methods, and the
-underlying R function source.
+underlying R function source. The historical key \code{pareto} is an alias for \code{lomax}. Use \code{pareto1} for Pareto I with an estimated lower endpoint. Only MLE is implemented for \code{pareto1}.
 
 This page also documents the mathematical details of the four
 hydrological / extreme-value distributions:
@@ -22,13 +22,13 @@ fitverse_distributions(method = NULL)
   \item{method}{
     Optional character scalar: filter to distributions available for a
     specific estimation method.  One of \code{"MLE"}, \code{"MOM"}, or
-    \code{"LMOM"}.  If \code{NULL} (default), all 52 distributions are
+    \code{"LMOM"}.  If \code{NULL} (default), all 53 registry keys are
     returned.
   }
 }
 
 \value{
-A data frame with one row per distribution and columns:
+A data frame with one row per registry key and columns:
 
 \describe{
   \item{Key}{Character: the string to pass in the \code{dists} argument
@@ -48,7 +48,7 @@ A data frame with one row per distribution and columns:
 % SECTION 1 -- COMPLETE DISTRIBUTION TABLE (all 52)
 % ============================================================
 \details{
-\strong{Complete distribution table (52 families)}
+\strong{Complete distribution table (53 keys)}
 
 \tabular{lllll}{
   \strong{Key}              \tab \strong{Distribution}             \tab \strong{Params} \tab \strong{Support}               \tab \strong{Family}    \cr
@@ -82,7 +82,8 @@ A data frame with one row per distribution and columns:
   \code{lindley}            \tab Lindley                           \tab 1 \tab \eqn{(0,\infty)}             \tab Right-skewed   \cr
   \code{nakagami}           \tab Nakagami                          \tab 2 \tab \eqn{(0,\infty)}             \tab Right-skewed   \cr
   \code{gengamma}           \tab Generalised Gamma                 \tab 3 \tab \eqn{(0,\infty)}             \tab Right-skewed   \cr
-  \code{pareto}             \tab Pareto                            \tab 2 \tab \eqn{(x_m,\infty)}           \tab Heavy-tailed   \cr
+  \code{pareto1}            \tab Pareto I (estimated endpoint)   \tab 2 \tab \eqn{[x_m,\infty)}           \tab Heavy-tailed   \cr
+  \code{pareto}             \tab Lomax (Pareto II; alias pareto) \tab 2 \tab \eqn{[0,\infty)}             \tab Heavy-tailed   \cr
   \code{burr}               \tab Burr XII                          \tab 3 \tab \eqn{(0,\infty)}             \tab Heavy-tailed   \cr
   \code{lomax}              \tab Lomax (Pareto Type II)            \tab 2 \tab \eqn{(0,\infty)}             \tab Heavy-tailed   \cr
   \code{paralogistic}       \tab Paralogistic                      \tab 2 \tab \eqn{(0,\infty)}             \tab Heavy-tailed   \cr
@@ -274,7 +275,7 @@ GEV and GPD:
 }
 
 \examples{
-# All 52 distributions
+# All 53 keys
 fitverse_distributions()
 
 # Only those with L-moment support

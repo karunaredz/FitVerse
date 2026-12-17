@@ -497,7 +497,7 @@ ui <- bslib::page_navbar(
         shiny::selectInput(
           "method", "Estimation method",
           choices  = FV_METHOD_CHOICES,
-          selected = "ALL"
+          selected = "MLE"
         ),
 
         shiny::radioButtons(
@@ -577,7 +577,7 @@ ui <- bslib::page_navbar(
                     tags$p(
                       style = "margin:0 0 10px; font-size:0.89rem; color:#2c3e50;",
                       "Upload or paste your data, then let FitVerse rank ",
-                      tags$strong("up to 52 distribution families"),
+                      tags$strong("53 registry keys (including a Lomax alias)"),
                       " by AIC, BIC, and goodness-of-fit tests -- or pick specific distributions manually."
                     ),
                     tags$hr(style = "margin:8px 0; border-color:#d0e2f7;"),
@@ -1627,7 +1627,7 @@ ui <- bslib::page_navbar(
                        "MLE (grouped likelihood)" = "MLE",
                        "L-Moments" = "L-Moments",
                        "MOM" = "MOM"),
-          selected = "All"
+          selected = "MLE"
         ),
         tags$small(
           class = "text-muted",
@@ -1720,9 +1720,8 @@ ui <- bslib::page_navbar(
                   tags$h6("Trial datasets (bundled):", style="color:#1e3a5f;font-weight:700;"),
                   tags$ul(
                     style = "font-size:0.85rem;",
-                    tags$li(tags$strong("rainfall_grouped.csv"), " — 80 station-years of annual max daily rainfall (GEV/Gumbel expected)"),
-                    tags$li(tags$strong("failure_times_grouped.csv"), " — 120 component failure times (Weibull/Gamma expected)"),
-                    tags$li(tags$strong("insurance_losses_grouped.csv"), " — 250 property insurance claims (LogNormal/Pareto expected)")
+                    tags$li(tags$strong("danish_fire_grouped.csv"), " — grouped Danish fire-loss data; consult the file header for source and grouping details"),
+                    tags$li(tags$strong("concrete.csv"), " — concrete strength example; source information is in its header")
                   ),
                   tags$p(
                     "These are in ", tags$code("system.file('extdata', package='FitVerse')"),
@@ -1853,7 +1852,7 @@ ui <- bslib::page_navbar(
                     tags$p(
                       style = "margin:0 0 10px; font-size:0.89rem; color:#2c3e50;",
                       "Generate random samples from any of FitVerse's ",
-                      tags$strong("52 distribution families"),
+                      tags$strong("53 registry keys (including a Lomax alias)"),
                       ". Use simulated data to explore distributional shapes, ",
                       "validate fitting workflows, or produce datasets for teaching and presentations."
                     ),
@@ -2015,7 +2014,7 @@ ui <- bslib::page_navbar(
                        "all distribution families, exploratory analysis."),
                 tags$p(
                   "Asymptotically efficient (achieves Cramer-Rao bound). ",
-                  "Use MLE as the default starting point. Available for all 52 distributions."
+                  "Use MLE as the default starting point. Available for supported distributions."
                 ),
                 tags$p(
                   tags$em("Caution: "),
@@ -2076,111 +2075,11 @@ ui <- bslib::page_navbar(
           ),
 
           DT::datatable(
-            data.frame(
-              Distribution = c(
-                "Normal", "Logistic", "Skew-Normal", "Cauchy", "Laplace", "Student-t (loc-scale)",
-                "Log-Normal", "Gamma", "Exponential",
-                "Weibull (2-Param.)", "Weibull (3-Param.)",
-                "Log-Logistic", "Inverse Gamma", "Inverse Weibull", "Paralogistic",
-                "Pearson Type III", "Log-Pearson Type III",
-                "Pareto", "Burr XII",
-                "Inverse Gaussian", "Lomax (Pareto II)", "Generalised Gamma",
-                "Gompertz", "Birnbaum-Saunders",
-                "Gumbel", "Gen. Extreme Value (GEV)", "Gen. Pareto (GPD)", "Gen. Logistic (GLO)",
-                "Beta", "Uniform", "Triangular", "Right Triangular", "PERT", "Kumaraswamy",
-                "Rayleigh", "Half-Normal", "Exponentiated Weibull",
-                "Gamma (3-Parameter)", "Log-Normal (3-Parameter)"
-              ),
-              Family = c(
-                "Symmetric","Symmetric","Symmetric","Symmetric","Symmetric","Symmetric",
-                "Right-skewed","Right-skewed","Right-skewed",
-                "Right-skewed","Right-skewed",
-                "Right-skewed","Right-skewed","Right-skewed","Right-skewed",
-                "Right-skewed","Right-skewed",
-                "Heavy-tailed","Heavy-tailed",
-                "Right-skewed","Heavy-tailed","Right-skewed",
-                "Right-skewed","Right-skewed",
-                "Extreme-value","Extreme-value","Extreme-value","Extreme-value",
-                "Bounded","Bounded","Bounded","Bounded","Bounded","Bounded",
-                "Right-skewed","Right-skewed","Right-skewed",
-                "Right-skewed","Right-skewed"
-              ),
-              MLE = c(
-                "Y","Y","Y","Y","Y","Y",
-                "Y","Y","Y","Y","Y","Y","Y","Y","Y","Y","Y",
-                "Y","Y",
-                "Y","Y","Y","Y","Y",
-                "Y","Y","Y","Y",
-                "Y","Y","Y","Y","Y","Y",
-                "Y","Y","Y","Y","Y"
-              ),
-              MOM = c(
-                "Y","Y","--","--","Y","Y",
-                "Y","Y","Y","Y","Y","Y","Y","--","--","Y","Y",
-                "Y","--",
-                "Y","Y","Y","--","Y",
-                "Y","--","Y","--",
-                "Y","Y","Y","Y","--","Y",
-                "Y","Y","--","Y","--"
-              ),
-              LMOM = c(
-                "Y","Y","--","--","--","--",
-                "Y","Y","Y","Y","Y","--","--","--","--","Y","Y",
-                "--","--",
-                "--","--","--","--","--",
-                "Y","Y","Y","Y",
-                "--","--","--","--","--","--",
-                "--","--","--","--","--"
-              ),
-              Recommended = c(
-                "LMOM (n<100); MLE (n>100)",     # Normal
-                "LMOM (n<100); MLE (n>100)",     # Logistic
-                "MLE only",                       # Skew-Normal
-                "MLE only (moments undefined)",   # Cauchy
-                "MLE (robust to outliers)",       # Laplace
-                "MLE (n>100); MOM (quick check)", # Student-t
-                "MLE (n>100); LMOM (n<100)",     # Log-Normal
-                "MLE (n>50); LMOM (n<50)",       # Gamma
-                "MLE or LMOM",                   # Exponential
-                "MLE (n>50); LMOM (hydrology)",  # Weibull 2P
-                "MLE; LMOM (hydrology)",          # Weibull 3P
-                "MLE",                            # Log-Logistic
-                "MLE",                            # Inverse Gamma
-                "MLE only",                       # Inverse Weibull
-                "MLE only",                       # Paralogistic
-                "LMOM (hydrology standard)",      # Pearson III
-                "LMOM (Bulletin 17C standard)",   # Log-Pearson III
-                "MLE (n>100)",                    # Pareto
-                "MLE only",                       # Burr XII
-                "MLE (closed-form; UMVUE)",       # Inverse Gaussian
-                "MLE (n>100); MOM (quick check)", # Lomax
-                "MLE (profile likelihood)",       # Generalised Gamma
-                "MLE",                            # Gompertz
-                "MLE (closed-form)",              # Birnbaum-Saunders
-                "LMOM (lower bias in tails)",     # Gumbel
-                "LMOM (n<100); MLE (n>100)",     # GEV
-                "LMOM (peaks-over-threshold)",    # GPD
-                "LMOM (UK WINFAP standard)",      # GLO
-                "MLE",                            # Beta
-                "MLE or MOM",                     # Uniform
-                "MLE (caution: support bias)",    # Triangular
-                "MLE (caution: support bias)",    # Right Triangular
-                "MLE only",                       # PERT
-                "MLE (closed-form CDF)",          # Kumaraswamy
-                "MLE (closed-form)",              # Rayleigh
-                "MLE (closed-form)",              # Half-Normal
-                "MLE (n>100)",                    # Exponentiated Weibull
-                "MLE (profile likelihood)",       # Gamma 3P
-                "MLE (profile likelihood)"        # Log-Normal 3P
-              ),
-              stringsAsFactors = FALSE
-            ),
+            FitVerse::fitverse_distributions()[, c("Name", "Family", "MLE", "MOM", "LMOM")],
+            colnames = c("Distribution", "Family", "MLE", "MOM", "LMOM"),
             rownames = FALSE,
-            options = list(
-              pageLength = 52,
-              dom = "ftp",
-              columnDefs = list(list(className = "dt-center", targets = 2:4))
-            ),
+            options = list(pageLength = 20, dom = "ftp",
+                           columnDefs = list(list(className = "dt-center", targets = 2:4))),
             class = "stripe hover compact"
           ),
 
@@ -2247,7 +2146,7 @@ ui <- bslib::page_navbar(
               tags$strong("Burnham, K.P. & Anderson, D.R. (2002)."),
               " Model Selection and Multimodel Inference: A Practical Information-Theoretic Approach",
               " (2nd ed.). Springer.",
-              tags$span(" [DeltaAIC < 2 rule applied in ranking table]", style="color:#6c757d;font-size:0.85em;")
+              tags$span(" [background on interpreting AIC differences]", style="color:#6c757d;font-size:0.85em;")
             )
           ),
 
@@ -2333,9 +2232,9 @@ ui <- bslib::page_navbar(
             tags$strong("Tip: "),
             "When in doubt, select ",
             tags$strong("All Methods"),
-            " in the Fit Distributions panel. FitVerse will fit every available
-             method for each distribution and rank them together by AIC or BIC,
-             letting the data guide the choice."
+            " in the Fit Distributions panel. FitVerse will fit each available
+             estimator and compare predictive performance using repeated held-out
+             log score. Goodness-of-fit p-values are diagnostics, not ranking gates."
           )
         )
       )
@@ -2436,7 +2335,8 @@ ui <- bslib::page_navbar(
             tags$li("Enter a descriptive variable label (e.g. 'Annual rainfall (mm)')."),
             tags$li("Choose ", tags$strong("Auto"), " to try all compatible distributions, or ", tags$strong("Manual"), " to pick specific families."),
             tags$li("Select an estimation method: MLE (default), MOM, L-Moments, or all three simultaneously."),
-            tags$li("Choose the ranking criterion (AIC or BIC) and the number of overlay curves."),
+            tags$li("MLE-only comparisons use AIC/BIC; comparisons including MOM or L-Moments use held-out log score. Goodness-of-fit tests are diagnostics."),
+            tags$li("Choose the number of overlay curves."),
             tags$li("Click ", tags$strong("Fit Distributions"), "."),
             tags$li("Explore results across the Plot, Rankings, Data Summary, Return Levels, Bootstrap CI, and Download tabs.")
           ),
@@ -2446,9 +2346,7 @@ ui <- bslib::page_navbar(
             tags$dd("Interactive density curve overlaid on a histogram of your data.
                      Hover for exact values; click legend entries to toggle curves."),
             tags$dt("Rankings"),
-            tags$dd("All fitted distributions ranked by AIC (or BIC). Columns include
-                     Delta AIC, log-likelihood, and KS / AD goodness-of-fit p-values.
-                     The best-fit row is highlighted."),
+            tags$dd("MLE-only fits are ranked by AIC/BIC; estimator comparisons use repeated held-out log score. Goodness-of-fit p-values are diagnostics. Held-out points with zero density, and failed refits, are charged a fixed maximum loss."),
             tags$dt("Data Summary"),
             tags$dd("Descriptive statistics (mean, SD, skewness, kurtosis, quartiles)
                      and a mini histogram of your data."),
@@ -2474,7 +2372,7 @@ ui <- bslib::page_navbar(
           bslib::card_header("About FitVerse"),
           bslib::card_body(
             tags$p(
-              "FitVerse fits ", tags$strong("52 parametric probability distributions"),
+              "FitVerse fits ", tags$strong("53 distribution keys (including a Lomax alias)"),
               " to continuous univariate data using three estimation methods:",
               " Maximum Likelihood (MLE), Method of Moments (MOM), and",
               " L-Moments (LMOM), and picks the best model by AIC or BIC.",
@@ -2506,7 +2404,7 @@ ui <- bslib::page_navbar(
                 class = "mb-0",
                 "Reddy, K.G. & Khan, M.G.M. (2026). ",
                 tags$em("FitVerse: Parametric Distribution Fitting and Analysis."),
-                " R package version 1.0-2."
+                paste0(" R package version ", .fv_version, ".")
               )
             ),
             tags$h6(shiny::icon("link", class = "me-1"), "Links"),
@@ -2624,7 +2522,7 @@ ui <- bslib::page_navbar(
   # Trailing nav spacer + version badge
   bslib::nav_spacer(),
   bslib::nav_item(
-    tags$span("v1.0-3",
+    tags$span(paste0("v", .fv_version),
               style = "color:#aecbea; font-size:0.75rem; padding:8px 4px;")
   )
 )
@@ -2639,6 +2537,27 @@ ui <- bslib::page_navbar(
 # +===========================================================+
 
 server <- function(input, output, session) {
+
+  # Estimator comparisons use predictive cross-validation. The app switches
+  # the criterion automatically so the control always reflects the rule used.
+  shiny::observeEvent(input$method, {
+    shiny::updateRadioButtons(session, "criterion",
+      selected = if (identical(input$method, "MLE")) "AIC" else "CV_LOG_SCORE")
+  }, ignoreInit = TRUE)
+  shiny::observeEvent(input$batch_method, {
+    shiny::updateRadioButtons(session, "batch_criterion",
+      selected = if (identical(input$batch_method, "MLE")) "AIC" else "CV_LOG_SCORE")
+  }, ignoreInit = TRUE)
+  shiny::observeEvent(input$criterion, {
+    if (!is.null(input$method) && !identical(input$method, "MLE") &&
+        !identical(input$criterion, "CV_LOG_SCORE"))
+      shiny::updateRadioButtons(session, "criterion", selected = "CV_LOG_SCORE")
+  }, ignoreInit = TRUE)
+  shiny::observeEvent(input$batch_criterion, {
+    if (!is.null(input$batch_method) && !identical(input$batch_method, "MLE") &&
+        !identical(input$batch_criterion, "CV_LOG_SCORE"))
+      shiny::updateRadioButtons(session, "batch_criterion", selected = "CV_LOG_SCORE")
+  }, ignoreInit = TRUE)
 
   # -- Demo data --------------------------------------------------------------
   # Stores list(x = numeric_vector, xlab = "label") when a demo is active.
@@ -2812,6 +2731,7 @@ server <- function(input, output, session) {
 
     # Resolve methods
     method <- if (input$method == "ALL") c("MLE","MOM","LMOM") else input$method
+    criterion <- if (any(method != "MLE")) "CV_LOG_SCORE" else input$criterion
 
     # Disable run button during fitting
     session$sendCustomMessage("fv_disable_btn", list(disabled = TRUE))
@@ -2820,7 +2740,9 @@ server <- function(input, output, session) {
     # Progress
     shiny::withProgress(
       message = "Fitting distributions...",
-      detail  = "This may take a few seconds.",
+        detail  = if (criterion == "CV_LOG_SCORE")
+          "Scoring each candidate across shared folds; this may take longer." else
+          "Fitting the requested maximum-likelihood models.",
       value   = 0, {
 
         prog_fn <- function(p) shiny::setProgress(p)
@@ -2831,7 +2753,7 @@ server <- function(input, output, session) {
               x         = x,
               dists     = dists,
               method    = method,
-              criterion = input$criterion,
+              criterion = criterion,
               xlab      = xlab_val(),
               top_n     = input$top_n,
               plot      = FALSE,
@@ -3097,7 +3019,7 @@ server <- function(input, output, session) {
           shiny::setProgress(0.1)
           args <- c(gdata, list(
             dists   = dists_g,
-            method  = if (input$method == "ALL") "All" else input$method,
+            method  = if (input$grouped_method == "All") "All" else input$grouped_method,
             xlab    = xlab_g,
             verbose = FALSE
           ))
@@ -3274,7 +3196,7 @@ server <- function(input, output, session) {
               style = "background:rgba(255,255,255,0.15); color:#fff;
                        border-radius:20px; padding:3px 10px; font-size:0.78rem;
                        font-weight:500;",
-              "AIC = ", round(bf$aic, 2)
+              fv_score_label(fv)
             ),
             tags$span(
               style = "background:rgba(255,255,255,0.15); color:#fff;
@@ -3550,13 +3472,13 @@ server <- function(input, output, session) {
     sel_row <- input$ranking_table_rows_selected
     is_sel  <- !is.null(sel_row) && length(sel_row) > 0 && sel_row > 1L
     label   <- if (is_sel)
-      sprintf(" Selected (Rank %d): %s  |  %s  |  AIC = %.2f  |  n = %d",
+      sprintf(" Selected (Rank %d): %s  |  %s  |  %s  |  n = %d",
               sel_row, entry$display_name, fv$best_fit$method,
-              fv$best_fit$aic, fv$n)
+              fv_score_label(fv), fv$n)
     else
-      sprintf(" Best fit: %s  |  %s  |  AIC = %.2f  |  n = %d",
+      sprintf(" Best fit: %s  |  %s  |  %s  |  n = %d",
               entry$display_name, fv$best_fit$method,
-              fv$best_fit$aic, fv$n)
+              fv_score_label(fv), fv$n)
     tags$div(
       class = "fv-status-box success mb-3",
       shiny::icon(if (is_sel) "circle-dot" else "circle-check"),
@@ -3606,7 +3528,7 @@ server <- function(input, output, session) {
 
     shiny::req(!is.null(p))
 
-    plotly::ggplotly(p, tooltip = c("colour", "x", "y")) |>
+    fv_ggplotly(p, tooltip = c("colour", "x", "y")) |>
       plotly::layout(
         paper_bgcolor = "white",
         plot_bgcolor  = "#EDF2F7",   # matches panel.background in plot_fitverse.R
@@ -3645,7 +3567,7 @@ server <- function(input, output, session) {
     )
     shiny::req(!is.null(p))
 
-    plotly::ggplotly(p, tooltip = c("x", "y")) |>
+    fv_ggplotly(p, tooltip = c("x", "y")) |>
       plotly::layout(
         paper_bgcolor = "white",
         plot_bgcolor  = "#EDF2F7",
@@ -3718,7 +3640,7 @@ server <- function(input, output, session) {
         axis.title = ggplot2::element_text(size = 11, colour = "#1a2b3c")
       )
 
-    plotly::ggplotly(p, tooltip = "text") |>
+    fv_ggplotly(p, tooltip = "text") |>
       plotly::layout(
         paper_bgcolor = "white",
         plot_bgcolor  = "#EDF2F7",
@@ -3900,28 +3822,12 @@ server <- function(input, output, session) {
       class = "mb-2",
       tags$p(
         class = "text-muted small mb-1",
-        sprintf("%d distributions fitted and ranked.", n_dists)
+        sprintf("%d candidate fits ranked by %s.", n_dists, fv$criterion)
       ),
-      # Row colour legend
-      tags$div(
-        style = "display:flex; gap:12px; flex-wrap:wrap; font-size:0.78rem; margin-bottom:6px;",
-        tags$span(
-          tags$span(style="display:inline-block;width:12px;height:12px;background:#a8ccf0;border:1px solid #6090c0;border-radius:2px;margin-right:4px;vertical-align:middle;"),
-          tags$strong("Rank 1"), " — best fit"
-        ),
-        tags$span(
-          tags$span(style="display:inline-block;width:12px;height:12px;background:#e6f7ee;border:1px solid #40a060;border-radius:2px;margin-right:4px;vertical-align:middle;"),
-          "GoF adequate"
-        ),
-        tags$span(
-          tags$span(style="display:inline-block;width:12px;height:12px;background:#ffd060;border:1px solid #c09020;border-radius:2px;margin-right:4px;vertical-align:middle;"),
-          "GoF partial (one test)"
-        ),
-        tags$span(
-          tags$span(style="display:inline-block;width:12px;height:12px;background:#f5f5f5;border:1px solid #aaa;border-radius:2px;margin-right:4px;vertical-align:middle;"),
-          "GoF inadequate / no test"
-        )
-      ),
+      tags$p(class = "text-muted small mb-1",
+             if (identical(fv$criterion, "CV_LOG_SCORE"))
+               "Lower held-out negative log score indicates better predictive performance. GoF p-values are diagnostics only."
+             else "Lower information criterion indicates better relative fit among MLE candidates. GoF p-values are diagnostics only."),
       # Click hint
       tags$div(
         style = paste0(
@@ -3938,173 +3844,48 @@ server <- function(input, output, session) {
     fv <- fit_result()
     shiny::req(fv)
     crit <- fv$criterion
+    explanation <- if (identical(crit, "CV_LOG_SCORE")) {
+      paste0("Candidates are ordered by repeated K-fold held-out negative log predictive density; lower is better. ",
+             "All candidates use the same folds. A candidate is eligible only when every fold converges and assigns finite positive density to held-out observations. ",
+             "CV_SD describes variation across repeats. Goodness-of-fit tests are diagnostics and do not determine rank; their usual p-values may not account for parameter estimation.")
+    } else {
+      paste0(crit, " ranks converged maximum-likelihood fits only; lower is better. ",
+             "Goodness-of-fit p-values are diagnostics and do not determine rank; their usual calibration may not account for parameter estimation. Use CV log score when comparing MLE with MOM or L-moments.")
+    }
     tags$details(
-      class = "mb-3",
-      style = "font-size:0.81rem; color:#2c3e6b;",
-      tags$summary(
-        style = paste0(
-          "cursor:pointer; list-style:none; display:flex; align-items:center; ",
-          "gap:6px; color:#2c5f9e; font-size:0.81rem; user-select:none;"
-        ),
-        tags$span(style="font-size:0.9rem;", "▶"),
+      class = "mb-3", style = "font-size:0.81rem; color:#2c3e6b;",
+      tags$summary(style = "cursor:pointer; list-style:none; color:#2c5f9e; font-size:0.81rem;",
         shiny::icon("circle-info", class = "me-1"),
-        tags$span(
-          class = "fw-semibold",
-          "Ranking: GoF tier → ", crit, " → GoF composite score"
-        ),
-        tags$span(style="color:#888; font-weight:normal;", "(click to expand)")
-      ),
-      tags$div(
-        style = paste0(
-          "margin-top:8px; background:#eef3fb; border-left:4px solid #2c5f9e; ",
-          "border-radius:0 6px 6px 0; padding:10px 14px; line-height:1.8;"
-        ),
-        tags$ul(
-          class = "mb-0 ps-3",
-          tags$li(
-            tags$strong("GoF tier"),
-            " — ", tags$em("adequate"), " (both KS & AD available, ≥1 passes) →",
-            " ", tags$em("partial"), " (only one test, passes) →",
-            " ", tags$em("inadequate / no test"), " (all available tests fail, or no tests",
-            " could be computed). Distributions showing ", tags$strong("--"),
-            " for both KS and AD have no GoF information; they fall into the",
-            " inadequate tier and are ranked by AIC only — they cannot displace",
-            " distributions that actually pass a test.",
-            " Exception: if the best adequate distribution is >10 AIC units worse than",
-            " the best overall, tier advantages are suppressed and pure AIC ranking applies."
-          ),
-          tags$li(
-            tags$strong(crit), " — primary within-tier sort. Penalises extra parameters",
-            " so flexible distributions (e.g. Wakeby, Kappa-4) do not displace more",
-            " parsimonious models. Delta", crit, " is relative to Rank 1."
-          ),
-          tags$li(
-            tags$strong("GoF composite (KS rank + AD rank)"), " — tiebreaker only",
-            " when two fits have identical ", crit, ". Lower = better p-value profile.",
-            " A ", tags$strong("--"), " receives a neutral mid-rank (neither rewarded nor penalised)."
-          ),
-          tags$li(
-            tags$strong("Large samples"), " — KS, AD, and χ² tests become extremely powerful",
-            " as sample size grows. With several hundred or more observations, even the true",
-            " underlying distribution can be rejected, because the tests detect tiny deviations",
-            " that have no practical significance. When all GoF p-values are near zero,",
-            " ", tags$strong("AIC/BIC is the recommended selection criterion."),
-            " GoF p-values still carry relative information even in this situation:",
-            " a distribution with p = 0.04 fits better than one with p = 0.0001,",
-            " even though both are formally rejected. Use the p-values for",
-            tags$em(" comparison"), ", not as a binary pass/fail gate."
-          ),
-          tags$li(
-            tags$strong("Multiple methods (MLE + MOM + LMOM)"), " — only the best method",
-            " per distribution is shown. Re-run with a specific method to compare directly."
-          )
-        )
-      )
+        tags$strong(paste0("Ranking criterion: ", crit)),
+        tags$span(style="color:#888; font-weight:normal;", " (click to expand)")),
+      tags$p(style = "margin-top:8px; background:#eef3fb; border-left:4px solid #2c5f9e; padding:10px 14px; line-height:1.7;", explanation)
     )
   })
 
   output$ranking_table <- DT::renderDT({
     fv <- fit_result()
     shiny::req(fv)
-
-    tbl      <- fv$ranking
-    gof_grp  <- tbl$GoF_group   # save before subsetting columns
-
-    show_cols <- c("Rank","Distribution","Method","AIC","Delta_AIC",
-                   "BIC","KS_p","AD_p","ChiSq_p","Converged")
+    tbl <- fv$ranking
+    score_col <- if (identical(fv$criterion, "CV_LOG_SCORE")) {
+      c("CV_LOG_SCORE", "CV_SD", "CV_Failures")
+    } else if (identical(fv$criterion, "BIC")) {
+      c("BIC", "Delta_BIC")
+    } else c("AIC", "Delta_AIC")
+    show_cols <- c("Rank", "Distribution", "Method", score_col,
+                   "KS_p", "AD_p", "ChiSq_p", "Converged", "Eligible")
+    if (any(!tbl$Eligible)) show_cols <- c(show_cols, "Exclusion")
     show_cols <- show_cols[show_cols %in% names(tbl)]
-    tbl <- tbl[, show_cols]
-
-    # Round numeric columns
-    num_cols <- c("AIC","Delta_AIC","BIC","KS_p","AD_p","ChiSq_p")
-    for (col in intersect(num_cols, names(tbl))) {
+    tbl <- tbl[, show_cols, drop = FALSE]
+    for (col in intersect(c("AIC", "Delta_AIC", "BIC", "Delta_BIC", "CV_LOG_SCORE", "CV_SD", "KS_p", "AD_p", "ChiSq_p"), names(tbl)))
       tbl[[col]] <- round(tbl[[col]], 4)
-    }
-
-    # Replace NA GoF p-values with "--" so users see intentional unavailability
-    for (col in c("KS_p", "AD_p", "ChiSq_p")) {
-      if (col %in% names(tbl)) {
-        tbl[[col]] <- ifelse(is.na(tbl[[col]]), "--", as.character(tbl[[col]]))
-      }
-    }
-
-    # Row colour based on GoF tier (method-agnostic, matches new ranking logic):
-    #   best      = Rank 1 (blue)
-    #   adequate  = GoF tier 0, rank > 1 (light green: KS & AD adequate)
-    #   partial   = GoF tier 1 (amber: only one test available)
-    #   poor      = GoF tier 2 (light grey: KS fails)
-    tbl$.colour_group <- ifelse(tbl$Rank == 1L,    "best",
-                         ifelse(gof_grp   == 0L,   "adequate",
-                         ifelse(gof_grp   == 1L,   "partial",
-                                                    "poor")))
-
-    # Hidden colour-group column is always the last column
-    hidden_col_idx <- ncol(tbl) - 1L
-
-    dt <- DT::datatable(
-      tbl,
-      rownames  = FALSE,
-      class     = "compact hover",
-      selection = "single",
-      options   = list(
-        pageLength = 15,
-        dom        = "tip",
-        columnDefs = list(
-          list(className = "dt-center", targets = c(0, 2, 8)),
-          list(visible = FALSE, targets = hidden_col_idx)
-        )
-      )
-    ) |>
-      DT::formatStyle(
-        ".colour_group",
-        target          = "row",
-        backgroundColor = DT::styleEqual(
-          c("best",    "adequate", "partial", "poor"),
-          c("#a8ccf0", "#e6f7ee",  "#ffd060", "#f5f5f5")
-        ),
-        fontWeight = DT::styleEqual(
-          c("best",  "adequate", "partial", "poor"),
-          c("bold",  "normal",   "normal",  "normal")
-        )
-      ) |>
-      DT::formatStyle(
-        "KS_p",
-        backgroundColor = DT::styleInterval(
-          c(0.05),
-          c("#fde8e8", "#e6f7ee")   # red < 0.05, green >= 0.05
-        ),
-        color = DT::styleInterval(
-          c(0.05),
-          c("#a93226", "#1e8449")
-        ),
-        fontWeight = "600"
-      ) |>
-      DT::formatStyle(
-        "AD_p",
-        backgroundColor = DT::styleInterval(
-          c(0.05),
-          c("#fde8e8", "#e6f7ee")
-        ),
-        color = DT::styleInterval(
-          c(0.05),
-          c("#a93226", "#1e8449")
-        ),
-        fontWeight = "600"
-      ) |>
-      DT::formatStyle(
-        "ChiSq_p",
-        backgroundColor = DT::styleInterval(
-          c(0.05),
-          c("#fde8e8", "#e6f7ee")
-        ),
-        color = DT::styleInterval(
-          c(0.05),
-          c("#a93226", "#1e8449")
-        ),
-        fontWeight = "600"
-      )
-
-    dt
+    for (col in intersect(c("KS_p", "AD_p", "ChiSq_p"), names(tbl)))
+      tbl[[col]] <- ifelse(is.na(tbl[[col]]), "--", as.character(tbl[[col]]))
+    DT::datatable(tbl, rownames = FALSE, class = "compact hover",
+                  selection = "single",
+                  options = list(pageLength = 15, dom = "tip", scrollX = TRUE)) |>
+      DT::formatStyle("Rank", target = "row",
+                      backgroundColor = DT::styleEqual(1, "#a8ccf0"),
+                      fontWeight = DT::styleEqual(1, "bold"))
   })
 
   # -- Calculator: tail probability / quantile --------------------------------
@@ -4785,7 +4566,7 @@ server <- function(input, output, session) {
       pe3 = "PE3: Pearson Type III",
       gpa = "GPA: Generalised Pareto"
     )
-    pl <- plotly::ggplotly(p, tooltip = c("x", "y"))
+    pl <- fv_ggplotly(p, tooltip = c("x", "y"))
     for (i in seq_along(pl$x$data)) {
       nm <- pl$x$data[[i]]$name
       if (!is.null(nm) && nm %in% names(.lmrd_full))
@@ -4981,7 +4762,7 @@ server <- function(input, output, session) {
       "  x         = x,\n",
       dists_arg, "\n",
       "  method    = ", method_str, ",\n",
-      "  criterion = \"", input$criterion, "\",\n",
+      "  criterion = \"", fv$criterion, "\",\n",
       "  xlab      = \"", xlab_val(), "\",\n",
       "  top_n     = ", input$top_n, "\n",
       ")\n\n",
@@ -5051,7 +4832,7 @@ server <- function(input, output, session) {
   output$thr_mrl_plot <- plotly::renderPlotly({
     res <- thr_result()
     shiny::validate(shiny::need(!is.null(res$p_mrl), "MRL plot unavailable."))
-    plotly::ggplotly(res$p_mrl, tooltip = c("x", "y")) |>
+    fv_ggplotly(res$p_mrl, tooltip = c("x", "y")) |>
       plotly::layout(
         legend = list(orientation = "h", x = 0, y = -0.18),
         margin = list(t = 45, b = 60)
@@ -5062,7 +4843,7 @@ server <- function(input, output, session) {
     res <- thr_result()
     shiny::validate(shiny::need(!is.null(res$p_shape),
                                 "GPD shape plot unavailable; install the evd package."))
-    plotly::ggplotly(res$p_shape, tooltip = c("x", "y")) |>
+    fv_ggplotly(res$p_shape, tooltip = c("x", "y")) |>
       plotly::layout(
         legend = list(orientation = "h", x = 0, y = -0.18),
         margin = list(t = 45, b = 60)
@@ -5073,7 +4854,7 @@ server <- function(input, output, session) {
     res <- thr_result()
     shiny::validate(shiny::need(!is.null(res$p_scale),
                                 "GPD modified-scale plot unavailable; install the evd package."))
-    plotly::ggplotly(res$p_scale, tooltip = c("x", "y")) |>
+    fv_ggplotly(res$p_scale, tooltip = c("x", "y")) |>
       plotly::layout(
         legend = list(orientation = "h", x = 0, y = -0.18),
         margin = list(t = 45, b = 60)
@@ -5362,6 +5143,7 @@ server <- function(input, output, session) {
     )
 
     method <- if (input$batch_method == "ALL") c("MLE","MOM","LMOM") else input$batch_method
+    criterion <- if (any(method != "MLE")) "CV_LOG_SCORE" else input$batch_criterion
 
     # Keep only selected columns
     df_sel <- df[, input$batch_cols, drop = FALSE]
@@ -5374,7 +5156,7 @@ server <- function(input, output, session) {
           fitverse_batch(
             df_sel,
             method    = method,
-            criterion = input$batch_criterion,
+            criterion = criterion,
             plot      = FALSE,
             verbose   = FALSE
           ),
@@ -5972,7 +5754,7 @@ server <- function(input, output, session) {
         paste0('  x         = x,'),
         paste0('  dists     = ', dists_arg, ','),
         paste0('  method    = ', method_arg, ','),
-        paste0('  criterion = "', input$criterion, '",'),
+        paste0('  criterion = "', fv$criterion, '",'),
         paste0('  xlab      = "', xlab_val(), '",'),
         paste0('  top_n     = ', input$top_n),
         ")",
@@ -6029,6 +5811,7 @@ server <- function(input, output, session) {
       } else {
         paste0('"', input$batch_method, '"')
       }
+      batch_criterion <- if (input$batch_method == "MLE") input$batch_criterion else "CV_LOG_SCORE"
       cols_sel <- input$batch_cols %||% character(0)
 
       body <- c(body,
@@ -6046,7 +5829,7 @@ server <- function(input, output, session) {
         "batch_fit <- fitverse_batch(",
         "  df_batch,",
         paste0('  method    = ', method_arg, ','),
-        paste0('  criterion = "', input$batch_criterion, '"'),
+        paste0('  criterion = "', batch_criterion, '"'),
         ")",
         "",
         "print(batch_fit)",
@@ -6308,7 +6091,7 @@ server <- function(input, output, session) {
         axis.title = ggplot2::element_text(size = 11, colour = "#1a2b3c")
       )
 
-    plotly::ggplotly(p, tooltip = "text") |>
+    fv_ggplotly(p, tooltip = "text") |>
       plotly::layout(
         paper_bgcolor = "white",
         plot_bgcolor  = "#EDF2F7",

@@ -134,14 +134,14 @@ set.seed(42)
 x <- rgamma(200, shape = 2, rate = 0.5)
 fit <- fitverse(x, dists = "gamma", plot = FALSE, verbose = FALSE)
 
-boot <- bootstrap_ci(fit, B = 499, conf = 0.95, seed = 1, verbose = FALSE)
+boot <- bootstrap_ci(fit, B = 49, conf = 0.95, seed = 1, verbose = FALSE)
 print(boot)
 
 # Parameter CI data frame
 boot$params_ci
 
 # With return-level CIs
-boot2 <- bootstrap_ci(fit, B = 499, return_periods = c(10, 50, 100),
+boot2 <- bootstrap_ci(fit, B = 49, return_periods = c(10, 50, 100),
                       seed = 1, verbose = FALSE)
 boot2$return_level_ci
 }

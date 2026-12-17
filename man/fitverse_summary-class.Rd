@@ -34,6 +34,11 @@ An object of class \code{"fitverse_summary"}, a list with components:
   \item{\code{data_summary}}{Data summary list (or \code{NULL}).}
   \item{\code{ranking}}{Data frame with the top \code{top_n} rows of the
     ranking table.}
+  \item{\code{best_dist}}{List with the selected distribution, estimation
+    method, parameter estimates, log-likelihood, AIC, BIC, parameter count,
+    and convergence status.}
+  \item{\code{gof}}{Goodness-of-fit table for the selected fit, or \code{NULL}
+    when unavailable.}
 }
 \code{print.fitverse_summary} returns \code{x} invisibly.
 }
@@ -42,13 +47,15 @@ An object of class \code{"fitverse_summary"}, a list with components:
 \donttest{
   set.seed(1)
   x   <- rgamma(200, shape = 2, rate = 0.5)
-  fit <- fitverse(x)
+  fit <- fitverse(x, dists = c("gamma", "lognormal"), plot = FALSE, verbose = FALSE)
 
   # Assign without printing:
   s <- summary(fit)
 
   # Inspect individual components:
   head(s$ranking)
+  s$best_dist$distribution
+  s$gof
   s$data_summary$mean
 
   # Print explicitly:

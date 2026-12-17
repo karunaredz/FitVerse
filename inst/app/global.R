@@ -12,6 +12,15 @@
 .fv_loaded    <- FALSE
 .is_deployed  <- nzchar(Sys.getenv("SHINY_PORT"))
 
+# Package version shown in the app (read from DESCRIPTION, never hard-coded).
+.fv_version <- tryCatch({
+  d <- system.file("DESCRIPTION", package = "FitVerse")
+  if (!nzchar(d))
+    d <- normalizePath(file.path("..", "..", "DESCRIPTION"), mustWork = FALSE)
+  as.character(read.dcf(d, fields = "Version")[1L, 1L])
+}, error = function(e) NA_character_)
+if (length(.fv_version) != 1L || is.na(.fv_version)) .fv_version <- "1.1-0"
+
 if (requireNamespace("FitVerse", quietly = TRUE)) {
   # ---- Deployed: use installed package ----------------------------------------
   library(FitVerse)
@@ -25,20 +34,30 @@ if (requireNamespace("FitVerse", quietly = TRUE)) {
     library(sn)
     library(lmomco)
   })
-  # Expose the internal registry to the app global env (needed by Simulate tab).
-  if (!exists("FITVERSE_DIST_REGISTRY"))
-    FITVERSE_DIST_REGISTRY <- FitVerse:::FITVERSE_DIST_REGISTRY
+  # The app calls several internal (non-exported) helpers such as
+  # get_dist_entry(), .lookup_dpqr() and compute_gof(), and uses the internal
+  # registry. Make every internal object of the installed package visible to
+  # the app, without overwriting anything already defined.
+  local({
+    ns   <- asNamespace("FitVerse")
+    nms  <- setdiff(ls(ns, all.names = TRUE), getNamespaceExports("FitVerse"))
+    nms  <- nms[!grepl("^\\.(__|onLoad|onAttach|onUnload)", nms)]
+    for (nm in nms) {
+      if (!exists(nm, envir = globalenv(), inherits = FALSE))
+        assign(nm, get(nm, envir = ns), envir = globalenv())
+    }
+  })
   .fv_loaded <- TRUE
 } else {
   # ---- Local development: source from R/ files (always up-to-date) ------------
   app_dir <- dirname(normalizePath("app.R", mustWork = FALSE))
 
   # On shinyapps.io the R source is bundled inside pkg/R/
-  # Locally it falls back to the sibling FitVerse 1.0-1/R/ folder
+  # Locally source this package copy's R/ directory.
   pkg_r <- if (.is_deployed) {
     normalizePath(file.path(app_dir, "pkg", "R"), mustWork = FALSE)
   } else {
-    normalizePath(file.path(app_dir, "..", "FitVerse 1.0-1", "R"), mustWork = FALSE)
+    normalizePath(file.path(app_dir, "..", "..", "R"), mustWork = FALSE)
   }
 
   if (dir.exists(pkg_r)) {
@@ -53,7 +72,7 @@ if (requireNamespace("FitVerse", quietly = TRUE)) {
       library(goftest)
     })
     src_order <- c(
-      "utils.R", "distributions_registry.R",
+      "utils.R", "distributions_registry.R", "cv_selection.R",
       "fit_mle.R", "fit_mom.R", "fit_lmom.R",
       "gof_tests.R", "model_selection.R",
       "data_summary.R", "s3_methods.R",
@@ -86,6 +105,54 @@ suppressPackageStartupMessages({
 })
 
 
+# - Safe ggplot -> plotly conversion ----------------------------------------------
+# plotly::ggplotly() can fail for some combinations of ggplot2 and plotly
+# versions (for example "object 'colour' not found"). When that happens the
+# plot is drawn as a static image inside a plotly widget instead, so the app
+# still shows the figure. If the plot itself cannot be built, the error
+# message is shown in place of the figure.
+fv_ggplotly <- function(p, tooltip = NULL, width = 1400, height = 560) {
+  out <- tryCatch(plotly::ggplotly(p, tooltip = tooltip), error = function(e) NULL)
+  if (!is.null(out)) return(out)
+
+  f <- tempfile(fileext = ".png")
+  on.exit(unlink(f), add = TRUE)
+  grDevices::png(f, width = width, height = height, res = 110)
+  err <- tryCatch({
+    print(p)
+    NULL
+  }, error = function(e) conditionMessage(e),
+  finally = grDevices::dev.off())
+
+  empty <- plotly::plot_ly(x = c(0, 1), y = c(0, 1), type = "scatter",
+                           mode = "markers", marker = list(opacity = 0),
+                           hoverinfo = "none") |>
+    plotly::layout(xaxis = list(visible = FALSE), yaxis = list(visible = FALSE),
+                   margin = list(l = 0, r = 0, t = 0, b = 0))
+  if (!is.null(err) || !file.exists(f) || file.size(f) == 0) {
+    return(plotly::layout(empty, annotations = list(list(
+      text = paste("The plot could not be drawn:", if (is.null(err)) "unknown error" else err),
+      x = 0.5, y = 0.5, xref = "paper", yref = "paper", showarrow = FALSE))))
+  }
+  uri <- base64enc::dataURI(file = f, mime = "image/png")
+  plotly::layout(empty, images = list(list(
+    source = uri, xref = "paper", yref = "paper", x = 0, y = 1,
+    sizex = 1, sizey = 1, xanchor = "left", yanchor = "top",
+    sizing = "stretch", layer = "below")))
+}
+
+
+# Score shown next to the best fit: AIC for MLE ranking, held-out log score for CV.
+fv_score_label <- function(fv) {
+  rk <- fv$ranking
+  if (identical(fv$criterion, "CV_LOG_SCORE") && !is.null(rk) &&
+      "CV_LOG_SCORE" %in% names(rk) && nrow(rk) > 0 &&
+      is.finite(rk$CV_LOG_SCORE[1]))
+    return(sprintf("CV log score = %.4f", rk$CV_LOG_SCORE[1]))
+  a <- fv$best_fit$aic
+  if (is.null(a) || !is.finite(a)) "AIC = NA" else sprintf("AIC = %.2f", a)
+}
+
 # - Distribution registry for UI -
 # Organised by family for the "Manual" distribution picker.
 
@@ -111,7 +178,8 @@ FV_DIST_CHOICES <- list(
     "Weibull (2P)"              = "weibull",
     "Weibull (3P)"              = "weibull3p",
     "Log-Logistic"              = "loglogistic",
-    "Pareto"                    = "pareto",
+    "Pareto I"                  = "pareto1",
+    "Lomax (Pareto II; alias pareto)" = "pareto",
     "Inverse Gamma"             = "invgamma",
     "Inverse Weibull"           = "invweibull",
     "Paralogistic"              = "paralogistic",
@@ -163,7 +231,8 @@ FV_METHOD_CHOICES <- c(
   "All three methods"         = "ALL"
 )
 
-FV_CRITERION_CHOICES <- c("AIC", "BIC")
+FV_CRITERION_CHOICES <- c("AIC" = "AIC", "BIC" = "BIC",
+                          "CV log score" = "CV_LOG_SCORE")
 
 # - Parameter symbols (param_name -> Greek/symbol label) -
 # Used to annotate the parameter estimates panel.
@@ -186,7 +255,8 @@ FV_PARAM_SYMBOLS <- list(
   paralogistic    = c(shape    = "shape (alpha)",  scale    = "scale (theta)"),
   pearson3        = c(shape    = "shape (alpha)",  scale    = "scale (beta)",   loc   = "loc (mu)"),
   lpearson3       = c(shape    = "shape (alpha)",  scale    = "scale (beta)",   loc   = "loc (mu)"),
-  pareto          = c(shape    = "shape (alpha)",  scale    = "scale (theta)"),
+  pareto1         = c(shape = "shape (alpha)", min = "lower endpoint"),
+  pareto          = c(shape = "shape (alpha)", scale = "scale (lambda)"),
   burr            = c(shape1   = "shape1 (c)",      shape2   = "shape2 (k)",       scale = "scale (gamma)"),
   invgaussian     = c(mu       = "mean (mu)",   lambda   = "precision (lambda)"),
   lomax           = c(alpha    = "shape (alpha)",  lambda   = "scale (lambda)"),
@@ -243,7 +313,8 @@ FV_PDF_EQUATIONS <- list(
   paralogistic="\\[ f(x) = \\frac{\\alpha^2(x/\\theta)^{\\alpha}}{\\theta\\left[1+(x/\\theta)^{\\alpha}\\right]^{\\alpha+1}}, \\quad x>0 \\]",
   pearson3   = "\\[ f(x) = \\frac{1}{\\beta^{\\alpha}\\Gamma(\\alpha)}\\,(x-\\mu)^{\\alpha-1}e^{-(x-\\mu)/\\beta}, \\quad x>\\mu \\]",
   lpearson3  = "\\[ f(x) = \\frac{(\\ln x-\\mu)^{\\alpha-1}}{\\beta^{\\alpha}\\Gamma(\\alpha)\\,x}\\,e^{-(\\ln x-\\mu)/\\beta}, \\quad \\ln x>\\mu \\]",
-  pareto     = "\\[ f(x) = \\frac{\\alpha\\,\\theta^{\\alpha}}{x^{\\alpha+1}}, \\quad x>\\theta \\]",
+  pareto1    = "\\[ f(x) = \\frac{\\alpha x_m^{\\alpha}}{x^{\\alpha+1}},\\quad x\\ge x_m \\]",
+  pareto     = "\\[ f(x) = \\frac{\\alpha}{\\lambda}(1+x/\\lambda)^{-\\alpha-1},\\quad x\\ge 0 \\]",
   burr       = "\\[ f(x) = \\frac{ck}{\\gamma}\\!\\left(\\frac{x}{\\gamma}\\right)^{\\!c-1}\\!\\left(1+\\left(\\frac{x}{\\gamma}\\right)^{\\!c}\\right)^{\\!-k-1}, \\quad x>0 \\]",
   invgaussian= "\\[ f(x) = \\sqrt{\\frac{\\lambda}{2\\pi x^3}}\\exp\\!\\left(-\\frac{\\lambda(x-\\mu)^2}{2\\mu^2 x}\\right), \\quad x>0 \\]",
   lomax      = "\\[ f(x) = \\frac{\\alpha}{\\lambda}\\!\\left(1+\\frac{x}{\\lambda}\\right)^{\\!-\\alpha-1}, \\quad x>0 \\]",
@@ -359,7 +430,8 @@ FV_SIM_DEFAULTS <- list(
   expweibull        = c(shape1 = 2,   scale = 1,    shape2 = 1.5),
   gamma3            = c(shape = 2,    scale = 1,    thres = 0),
   lnorm3            = c(meanlog = 0,  sdlog = 0.5,  thres = 0),
-  pareto            = c(shape = 3,    scale = 1),
+  pareto1           = c(shape = 3, min = 1),
+  pareto            = c(shape = 3, scale = 1),
   burr              = c(shape1 = 2,   shape2 = 2,   scale = 1),
   lomax             = c(alpha = 3,    lambda = 2),
   gumbel            = c(loc = 0,      scale = 1),
@@ -388,7 +460,7 @@ FV_SIM_DEFAULTS <- list(
 )
 
 
-# - Simulate Data: random number generator for all 52 distributions -
+# - Simulate Data: random number generator for the registry keys -
 #
 # Arguments
 #   dist_key  Character. Key in FITVERSE_DIST_REGISTRY.
@@ -493,6 +565,7 @@ fv_simulate <- function(dist_key, params, n, seed = NULL) {
     lnorm3          = p$thres + rlnorm(n, meanlog = p$meanlog, sdlog = p$sdlog),
 
     # - Heavy-tailed ---------------------------------------------------------------
+    pareto1         = actuar::rpareto1(n, shape = p$shape, min = p$min),
     pareto          = actuar::rpareto(n, shape = p$shape, scale = p$scale),
 
     burr            = actuar::rburr(n, shape1 = p$shape1, shape2 = p$shape2,

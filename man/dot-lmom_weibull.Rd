@@ -2,17 +2,13 @@
 % Please edit documentation in R/fit_lmom.R
 \name{.lmom_weibull}
 \alias{.lmom_weibull}
-\title{L-Moments: Weibull
-parwei returns: para = c(zeta, beta, delta)
-where zeta = location (~=0), beta = scale, delta = shape
-R's dweibull: shape = delta, scale = beta}
+\title{L-Moments: two-parameter Weibull with location fixed at zero
+Shape matches sample L-skewness; scale matches the first L-moment.}
 \usage{
 .lmom_weibull(x, lmom, n)
 }
 \description{
-L-Moments: Weibull
-parwei returns: para = c(zeta, beta, delta)
-where zeta = location (~=0), beta = scale, delta = shape
-R's dweibull: shape = delta, scale = beta
+L-Moments: two-parameter Weibull with location fixed at zero
+Shape matches sample L-skewness; scale matches the first L-moment.
 }
 \keyword{internal}

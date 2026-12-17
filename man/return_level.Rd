@@ -41,7 +41,7 @@ the quantile function from the internal distribution registry.
 A data frame with one row per return period and columns:
 
 \describe{
-  \item{\code{T}}{Numeric: the return period.}
+  \item{\code{return_period}}{Numeric: the return period.}
   \item{\code{exceedance_prob}}{Numeric: \eqn{1/T}, the annual exceedance
     probability.}
   \item{\code{return_level}}{Numeric: the estimated T-year return level
@@ -79,7 +79,7 @@ rl <- return_level(fit)
 print(rl)
 
 # 100-year return level
-rl[rl$T == 100, "return_level"]
+rl[rl$return_period == 100, "return_level"]
 }
 }
 

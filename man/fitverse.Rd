@@ -5,14 +5,15 @@
 \description{
 The primary function of the \pkg{FitVerse} package.  Given a numeric data
 vector, \code{fitverse()} fits one or more parametric probability distributions,
-ranks them by an information criterion, selects the best-fitting model,
+ranks them by an appropriate selection score, selects the best-fitting model,
 computes goodness-of-fit statistics, and optionally produces a
 publication-quality diagnostic plot.
 
 Three estimation methods are supported: Maximum Likelihood Estimation
 (\code{"MLE"}), Method of Moments (\code{"MOM"}), and L-Moments
-(\code{"LMOM"}).  When multiple methods are requested, all results are
-combined into a single ranking table and the global best model is returned.
+(\code{"LMOM"}). When multiple methods are requested, candidates are
+compared using repeated held-out log predictive density. Goodness-of-fit
+tests are diagnostics and do not determine the ranking.
 
 \strong{Tip:} For a point-and-click experience, launch the built-in
 interactive Shiny application with \code{\link{FitVerseApp}()}.
@@ -22,7 +23,10 @@ interactive Shiny application with \code{\link{FitVerseApp}()}.
 fitverse(x,
          dists       = "all",
          method      = "MLE",
-         criterion   = "AIC",
+         criterion   = NULL,
+         cv_folds    = 5L,
+         cv_repeats  = 2L,
+         cv_seed     = 1L,
          xlab        = "x",
          plot        = TRUE,
          interactive = FALSE,
@@ -52,25 +56,30 @@ fitverse(x,
     \describe{
       \item{\code{"MLE"}}{Maximum Likelihood Estimation via numerical
         optimisation (\pkg{fitdistrplus} or custom \code{stats::optim}).
-        Available for all 52 distributions.}
+        Available for all 53 keys.}
       \item{\code{"MOM"}}{Method of Moments.  Uses closed-form expressions
         where available; numerical solution otherwise.  Available for most
-        of the 52 distributions.}
+        of the 53 keys.}
       \item{\code{"LMOM"}}{L-Moment estimation via \pkg{lmomco}.
         Available for distributions with L-moment parameter estimators.}
     }
-    When multiple methods are supplied (e.g. \code{method = c("MLE", "MOM")}),
-    all fits are combined and ranked together.  Default: \code{"MLE"}.
+    Default: \code{"MLE"}. When MOM or LMOM is included, model comparisons
+    use held-out predictive log score unless an incompatible criterion is
+    explicitly requested.
   }
 
   \item{criterion}{
-    Character: the information criterion used for ranking and best-model
-    selection.  Either \code{"AIC"} (default) or \code{"BIC"}.
-
-    AIC is recommended for exploratory analysis and prediction; BIC imposes
-    a stronger penalty for model complexity and is preferred when the goal
-    is identifying the true generating distribution.
+    One of \code{"AIC"}, \code{"BIC"}, or \code{"CV_LOG_SCORE"}. If omitted,
+    MLE-only comparisons use AIC; comparisons including MOM or LMOM use
+    \code{"CV_LOG_SCORE"}. AIC and BIC are restricted to MLE fits.
+    CV_LOG_SCORE is the repeated K-fold mean held-out negative log density;
+    lower values indicate better predictive performance. Goodness-of-fit
+    p-values are diagnostics only.
   }
+
+  \item{cv_folds}{Integer number of folds for cross-validation. Default 5.}
+  \item{cv_repeats}{Integer number of repeated fold partitions. Default 2.}
+  \item{cv_seed}{Integer seed used to construct shared folds. Default 1.}
 
   \item{xlab}{
     Character: a label for the data variable used in plot axis titles and
@@ -130,9 +139,12 @@ fitverse(x,
   \item \strong{Goodness-of-fit} -- attaches Kolmogorov-Smirnov (KS),
     Anderson-Darling (AD), and Cramer-von Mises (CvM) test results to each
     fit result.
-  \item \strong{Rank} -- builds a table ordered by \code{criterion}
-    (ascending AIC or BIC).
-  \item \strong{Select} -- chooses the model with the lowest AIC (or BIC).
+  \item \strong{Rank} -- orders MLE fits by AIC/BIC or estimator/model
+    combinations by repeated K-fold held-out negative log predictive density.
+    The same folds are used for every candidate. A held-out point with zero or
+    non-finite density, or a fold whose refit fails, is charged a fixed maximum
+    loss instead of excluding the candidate.
+  \item \strong{Select} -- chooses the highest-ranked eligible candidate.
   \item \strong{Summarise} -- computes \code{\link{compute_data_summary}()}
     and stores it in the returned object.
   \item \strong{Plot} (optional) -- calls \code{\link{plot.fitverse}()}.
@@ -167,11 +179,18 @@ fitverse(x,
 }
 
 \subsection{Model selection}{
-The best-fit model is the one with the lowest AIC (or BIC) across all
-fitted distributions and methods.  Delta AIC values in the ranking table
-quantify evidence against each model relative to the best: models with
-Delta AIC < 2 have "substantial support", 4--7 "considerably less", and
-> 10 "essentially none" (Burnham and Anderson, 2002).
+For complete observations, AIC or BIC ranks maximum-likelihood fits.
+Likelihood criteria are not used to compare MOM or L-moment estimates. When
+one of those estimators is included, the default is repeated K-fold
+cross-validation using the held-out negative log density. Lower scores are
+preferred. The same folds are used for all candidates. A held-out observation with
+zero or non-finite density, or a fold whose refit fails, is charged a fixed
+maximum loss (15 nats plus the log of the training standard deviation), so
+the candidate is penalised and not excluded. A finite loss above this value
+is also set to it, and \code{CV_Failures} counts the repeats in which a
+penalty was applied. Goodness-of-fit tests remain descriptive
+diagnostics and do not act as pass/fail gates. Grouped data are ranked by the
+grouped-likelihood MLE; midpoint-based moment fits are sensitivity estimates.
 }
 
 \subsection{Goodness-of-fit tests}{
@@ -219,8 +238,9 @@ following elements:
   }
   \item{\code{ranking}}{
     Data frame with columns: Rank, Distribution, Method, N_params, LogLik,
-    AIC, Delta_AIC, BIC, Delta_BIC, KS_p, AD_p, Converged, dist_key.
-    Ordered by the chosen \code{criterion} (ascending).
+    AIC/BIC fields (MLE rows only), CV_LOG_SCORE, CV_SD, CV_Failures,
+    goodness-of-fit diagnostics, eligibility, and distribution keys.
+    Ordered by the selected criterion; ineligible fits have no rank.
   }
   \item{\code{data}}{Numeric vector: the cleaned input data.}
   \item{\code{n}}{Integer: number of finite observations used.}
@@ -229,7 +249,7 @@ following elements:
     Named list from \code{\link{compute_data_summary}()}: n, n_missing,
     mean, sd, cv, median, iqr, skewness, kurtosis, min, max, range, q25, q75.
   }
-  \item{\code{criterion}}{Character: \code{"AIC"} or \code{"BIC"}.}
+  \item{\code{criterion}}{Selected criterion: \code{"AIC"}, \code{"BIC"}, or \code{"CV_LOG_SCORE"}.}
   \item{\code{method}}{Character vector: method(s) used.}
   \item{\code{call}}{The matched function call.}
 }
@@ -289,12 +309,14 @@ AIC(fit)         # AIC of the best-fit model
 logLik(fit)      # log-likelihood
 
 ## -----------------------------------------------------------
-## Example 2: All three estimation methods, ranked by BIC
+## Example 2: All three estimation methods, ranked by held-out log score
 ## -----------------------------------------------------------
 \donttest{
 fit2 <- fitverse(x,
+                 dists = c("gamma", "lognormal"),
+                 cv_folds = 3L, cv_repeats = 1L,
                  method    = c("MLE", "MOM", "LMOM"),
-                 criterion = "BIC",
+                 criterion = "CV_LOG_SCORE",
                  plot      = FALSE,
                  verbose   = FALSE)
 summary(fit2)
@@ -308,6 +330,7 @@ set.seed(7)
 x3 <- rlnorm(500, meanlog = 1.5, sdlog = 0.6)
 
 fit3 <- fitverse(x3,
+                 dists = c("gamma", "lognormal", "weibull", "exponential", "gumbel"),
                  xlab    = "Insurance claim size",
                  method  = "MLE",
                  plot    = FALSE,
@@ -319,7 +342,7 @@ fit3$ranking[1:5, c("Distribution","Method","AIC","Delta_AIC","AD_p")]
 ## Example 4: Accessing the data summary
 ## -----------------------------------------------------------
 \donttest{
-fit4 <- fitverse(x, plot = FALSE, verbose = FALSE)
+fit4 <- fitverse(x, dists = c("gamma", "lognormal"), plot = FALSE, verbose = FALSE)
 fit4$data_summary$mean
 fit4$data_summary$skewness
 }

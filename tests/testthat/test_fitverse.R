@@ -22,8 +22,8 @@
 #   University of the South Pacific, Fiji
 #
 # Package : FitVerse
-# Version : 1.0-1
-# Date    : 2026-06-17
+# Version : 1.1-0
+# Date    : 2026-12-01
 # License : GPL (>= 3)
 # ============================================================
 
@@ -41,10 +41,10 @@ x_lnorm   <- rlnorm(300, meanlog = 1, sdlog = 0.4)
 
 # -- 1. Registry --------------------------------------------------------------
 
-test_that("fitverse_distributions() returns a data frame with 52 rows", {
+test_that("fitverse_distributions() returns a data frame with 53 rows", {
   df <- fitverse_distributions()
   expect_s3_class(df, "data.frame")
-  expect_equal(nrow(df), 52L)
+  expect_equal(nrow(df), 53L)
   expect_true(all(c("Key", "Name", "Family", "MLE", "MOM", "LMOM") %in% names(df)))
 })
 
@@ -93,6 +93,9 @@ test_that("MLE returns a fitverse S3 object", {
                   plot = FALSE, verbose = FALSE)
   expect_s3_class(fit, "fitverse")
   expect_true(all(c("best_fit", "all_fits", "ranking", "data", "n") %in% names(fit)))
+  fits <- all_fits(fit)
+  expect_type(fits, "list")
+  expect_gt(length(fits), 0L)
 })
 
 test_that("MLE ranking table has correct structure", {
@@ -253,9 +256,9 @@ test_that("Positive-only distribution skipped on mixed-sign data", {
 
 # -- 9. Registry count --------------------------------------------------------
 
-test_that("fitverse_distributions() has 52 rows and contains expected keys", {
+test_that("fitverse_distributions() has 53 rows and contains expected keys", {
   df <- fitverse_distributions()
-  expect_equal(nrow(df), 52L)
+  expect_equal(nrow(df), 53L)
   expected_keys <- c("gpd", "pearson3", "lpearson3", "glo",
                      "normal", "weibull", "gamma", "gev", "beta",
                      "invgaussian", "gengamma", "gompertz", "birnbaum_saunders",
@@ -455,11 +458,12 @@ test_that("fitverse_censored() rankings is a data frame sorted by criterion", {
   res <- fitverse_censored(x_rc, status = status_rc,
                            dists = c("weibull", "lognormal", "gamma"),
                            criterion = "AIC", draw = FALSE)
-  tbl <- res$rankings
+  tbl <- ranking(res)
   expect_s3_class(tbl, "data.frame")
   expect_true(all(c("Rank", "Distribution", "LogLik", "AIC", "BIC") %in% names(tbl)))
   expect_equal(tbl$Rank[1], 1L)
   expect_true(all(diff(tbl$AIC) >= 0))  # non-decreasing AIC
+  expect_identical(ranking(res), tbl)
 })
 
 test_that("fitverse_censored() x and status vectors are consistent", {
@@ -595,4 +599,57 @@ test_that("plot.fitverse_censored() returns a ggplot object", {
                            draw = FALSE)
   p <- plot(res, top_n = 2)
   expect_s3_class(p, "gg")
+})
+
+
+test_that("grouped fits do not report complete-sample GoF tests on pseudo-data", {
+  res <- fitverse_grouped(
+    lower = c(0, 1, 2, 3), upper = c(1, 2, 3, 4),
+    counts = c(20, 30, 25, 15), dists = "gamma",
+    method = "MLE", verbose = FALSE
+  )
+  tbl <- ranking(res)
+  expect_true(all(is.na(tbl$KS_p)))
+  expect_true(all(is.na(tbl$AD_p)))
+  expect_true(all(is.na(tbl$ChiSq_p)))
+})
+
+test_that("GPD density is zero below the location and integrates to one", {
+  d <- FitVerse:::.dgpd_internal
+  p <- FitVerse:::.pgpd_internal
+  for (sh in c(-0.2, 0, 0.3)) {
+    expect_equal(d(c(0.5, 1.9), loc = 2, scale = 3, shape = sh), c(0, 0))
+    expect_equal(p(1.9, loc = 2, scale = 3, shape = sh), 0)
+    area <- stats::integrate(function(z) d(z, loc = 2, scale = 3, shape = sh),
+                             lower = 2, upper = 2 + 3e3, subdivisions = 2000L)$value
+    expect_equal(area, 1, tolerance = 5e-3)
+  }
+})
+
+test_that("GPD L-moment fit keeps the support over the data", {
+  set.seed(42)
+  x <- evd::rgpd(300, loc = 0, scale = 2, shape = 0.1)
+  f <- FitVerse:::fit_lmom(x, "gpd")
+  expect_false(is.null(f))
+  expect_true(is.finite(f$loglik))
+  expect_lte(f$params[["loc"]], min(x))
+})
+
+test_that("Wakeby density stays positive far in the upper tail", {
+  p <- list(xi = 0, alpha = 2, beta = 2, gamma = 0.3, delta = 0.2)
+  x <- c(1, 10, 100, 1000, 1e4)
+  ld <- do.call(FitVerse:::dwakeby, c(list(x = x), p, list(log = TRUE)))
+  expect_true(all(is.finite(ld)))
+  expect_true(all(ld > log(1e-300)))
+  expect_true(all(diff(ld) < 0))      # density decreases in the upper tail
+})
+
+test_that("Wakeby L-moment fit keeps the location below the data", {
+  skip_if_not_installed("lmomco")
+  set.seed(7)
+  x <- FitVerse:::rwakeby(300, xi = 0, alpha = 2, beta = 2, gamma = 0.3, delta = 0.2)
+  f <- FitVerse:::fit_lmom(x, "wakeby")
+  expect_false(is.null(f))
+  expect_lt(f$params[["xi"]], min(x))
+  expect_true(is.finite(f$loglik))
 })

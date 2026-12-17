@@ -23,6 +23,7 @@ fitverse_censored(x,
                   dists       = c("normal", "lognormal", "weibull",
                                   "exponential", "gamma",
                                   "loglogistic", "gumbel"),
+                  method      = "MLE",
                   criterion   = c("AIC", "BIC"),
                   n_starts    = 3L,
                   xlab        = "x",
@@ -73,6 +74,11 @@ fitverse_censored(x,
     Character vector of distribution keys to fit.  Any subset of
     \code{c("normal", "lognormal", "weibull", "exponential", "gamma",
     "loglogistic", "gumbel")}.  Default: all seven.
+  }
+  \item{method}{
+    Character: estimation method.  Currently only \code{"MLE"} (maximum
+    likelihood) is supported for censored and truncated data.
+    Default \code{"MLE"}.
   }
   \item{criterion}{
     Character: \code{"AIC"} (default) or \code{"BIC"}.  Used to rank the

@@ -11,7 +11,7 @@
 #              rfitverse()  - random samples from the best-fit
 #              return_level() - T-year return level (exceedance probs)
 #
-#              All functions work seamlessly for all 52 distributions
+#              All functions work seamlessly for all 53 keys
 #              in the registry via the .FITVERSE_DPQR_OVERRIDES lookup
 #              table (for internal implementations) with fallback to
 #              match.fun / getExportedValue for package-provided functions
@@ -25,8 +25,8 @@
 #   University of the South Pacific, Fiji
 #
 # Package : FitVerse
-# Version : 1.0-1
-# Date    : 2026-06-17
+# Version : 1.1-0
+# Date    : 2026-12-12
 # License : GPL (>= 3)
 # ============================================================
 
@@ -99,8 +99,11 @@
     lp <- ifelse(z >= 0, -log(scale) - z, -Inf)
   } else {
     t  <- 1 + shape * z
-    ok <- t > 0
-    lp <- ifelse(ok, -log(scale) - (1 / shape + 1) * log(t), -Inf)
+    # The support starts at loc: the density is zero for x < loc (z < 0).
+    # Without this check the density is not normalised when shape > 0.
+    ok <- z >= 0 & t > 0
+    t_safe <- ifelse(ok, t, 1)          # avoids log() of negative numbers
+    lp <- ifelse(ok, -log(scale) - (1 / shape + 1) * log(t_safe), -Inf)
   }
   if (log) lp else exp(lp)
 }
@@ -111,8 +114,10 @@
     ifelse(z >= 0, 1 - exp(-z), 0)
   } else {
     t  <- 1 + shape * z
-    ok <- t > 0
-    ifelse(ok, 1 - t^(-1 / shape), ifelse(shape < 0, 1, 0))
+    ok <- z >= 0 & t > 0
+    t_safe <- ifelse(ok, t, 1)
+    ifelse(z < 0, 0,
+           ifelse(ok, 1 - t_safe^(-1 / shape), ifelse(shape < 0, 1, 0)))
   }
 }
 
@@ -1614,25 +1619,62 @@ rnig <- function(n, mu, delta, alpha, beta) {
   lmomco::vec2par(c(xi, alpha, beta, gamma, delta), type = "wak")
 }
 
-#' Fast Wakeby CDF via Q-grid interpolation
-#'
-#' Pre-computes the quantile function on a fine grid and uses linear
-#' interpolation to invert it.  This replaces n calls to uniroot (inside
-#' lmomco::cdfwak) with a single vectorised quawak call + approx(), giving
-#' ~100x speed-up for n = 1000 and making the GoF 10-second window safe.
-#'
-#' @keywords internal
-.wakeby_cdf_fast <- function(x, para, n_grid = 2001L) {
-  f_grid <- seq(1e-7, 1 - 1e-7, length.out = n_grid)
-  q_grid <- tryCatch(lmomco::quawak(f_grid, para), error = function(e) NULL)
-  if (is.null(q_grid) || length(q_grid) != n_grid ||
-      !all(is.finite(q_grid)) || is.unsorted(q_grid)) {
+# Fast Wakeby upper-tail probability via Q-grid interpolation.
+#
+# Pre-computes the quantile function on a fine grid and interpolates to invert
+# it. This replaces n calls to uniroot (inside lmomco::cdfwak) with a single
+# vectorised quawak call + approx(), which is about 100 times faster for
+# n = 1000 and keeps the goodness-of-fit step quick.
+.wakeby_upper_tail <- function(x, para, n_grid = 2001L) {
+  # Upper-tail probability u = 1 - F(x). The grid is dense in the far upper
+  # tail (u down to 1e-12), and beyond it a power-law extrapolation is used,
+  # so very large observations do not get a density of zero.
+  u_grid <- c(10^seq(-12, -3, length.out = 200L),
+              seq(1e-3, 1 - 1e-7, length.out = n_grid))
+  u_grid <- unique(sort(u_grid))
+  q_grid <- tryCatch(lmomco::quawak(1 - u_grid, para), error = function(e) NULL)
+  if (is.null(q_grid) || length(q_grid) != length(u_grid) ||
+      !all(is.finite(q_grid))) {
     # Fallback: direct per-point inversion (slow but correct)
-    return(tryCatch(lmomco::cdfwak(x, para),
-                    error = function(e) rep(NA_real_, length(x))))
+    f <- tryCatch(lmomco::cdfwak(x, para),
+                  error = function(e) rep(NA_real_, length(x)))
+    return(1 - f)
   }
-  approx(q_grid, f_grid, xout = x, method = "linear",
-         yleft = 0, yright = 1)$y
+  # q decreases as u increases; reverse so that q is increasing
+  q_asc <- rev(q_grid); lu_asc <- rev(log(u_grid))
+  if (is.unsorted(q_asc)) {
+    keep <- !duplicated(q_asc); q_asc <- q_asc[keep]; lu_asc <- lu_asc[keep]
+    if (is.unsorted(q_asc)) {
+      f <- tryCatch(lmomco::cdfwak(x, para),
+                    error = function(e) rep(NA_real_, length(x)))
+      return(1 - f)
+    }
+  }
+  u <- exp(stats::approx(q_asc, lu_asc, xout = x, method = "linear",
+                         yleft = 0, yright = NA_real_)$y)
+  # Beyond the grid: Q(u) is approximately A + B * u^(-delta) for small u
+  beyond <- which(is.na(u) & is.finite(x) & x > max(q_asc))
+  if (length(beyond)) {
+    delta <- unname(para$para[["delta"]])
+    n <- length(q_asc)
+    # q_asc is increasing, so the last two entries are the smallest u values
+    ub <- exp(lu_asc[n]); ua <- exp(lu_asc[n - 1L])
+    qb <- q_asc[n];       qa <- q_asc[n - 1L]
+    if (is.finite(delta) && delta > 0 && ub < ua && qb > qa) {
+      B <- (qb - qa) / (ub^(-delta) - ua^(-delta))
+      A <- qb - B * ub^(-delta)
+      z <- (x[beyond] - A) / B
+      u[beyond] <- ifelse(z > 0, z^(-1 / delta), NA_real_)
+    }
+  }
+  u
+}
+
+.wakeby_cdf_fast <- function(x, para, n_grid = 2001L) {
+  u <- .wakeby_upper_tail(x, para, n_grid)
+  f <- 1 - u
+  f[is.na(f)] <- 1          # beyond a finite upper bound
+  f
 }
 
 #' @export
@@ -1645,9 +1687,8 @@ dwakeby <- function(x, xi, alpha, beta, gamma, delta, log = FALSE) {
   # Density via quantile-function derivative (no numerical differentiation):
   #   f(x) = 1 / Q'(F(x))  where  Q'(F) = alpha*(1-F)^{beta-1} + gamma*(1-F)^{-delta-1}
   # CDF F(x) obtained via fast grid interpolation of the quantile function.
-  F   <- .wakeby_cdf_fast(x, para)
-  ok  <- !is.na(F) & F > 0 & F < 1
-  u   <- 1 - F
+  u   <- .wakeby_upper_tail(x, para)
+  ok  <- !is.na(u) & u > 0 & u < 1
   qd  <- rep(0, length(x))
   if (any(ok)) {
     qd[ok] <- alpha * u[ok]^(beta - 1) + gamma * u[ok]^(-delta - 1)
@@ -1984,7 +2025,24 @@ rnakagami <- function(n, m, Omega) {
 # every name referenced here already exists in the package namespace.
 # ==============================================================================
 
+.dpareto1_endpoint <- function(x, shape, min, log = FALSE) {
+  if (length(shape) != 1L || length(min) != 1L ||
+      !is.finite(shape) || !is.finite(min) || shape <= 0 || min <= 0)
+    return(rep(NaN, length(x)))
+  z <- rep(-Inf, length(x))
+  ok <- !is.na(x) & x >= min
+  z[ok] <- log(shape) - log(min) - (shape + 1) * log(x[ok] / min)
+  z[is.na(x)] <- NA_real_
+  if (log) z else exp(z)
+}
+
 .FITVERSE_DPQR_OVERRIDES <- list(
+  dpareto = actuar::dpareto,
+  ppareto = actuar::ppareto,
+  qpareto = actuar::qpareto,
+  rpareto = actuar::rpareto,
+  dpareto1 = .dpareto1_endpoint,
+
   # -- GEV ---------------------------------------------------------------------
   dgev               = .dgev_internal,
   pgev               = .pgev_internal,

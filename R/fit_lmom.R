@@ -46,8 +46,8 @@
 #   University of the South Pacific, Fiji
 #
 # Package : FitVerse
-# Version : 1.0-1
-# Date    : 2026-06-17
+# Version : 1.1-0
+# Date    : 2026-12-12
 # License : GPL (>= 3)
 # ============================================================
 
@@ -131,28 +131,17 @@ fit_lmom <- function(x, dist_key) {
 }
 
 
-#' L-Moments: Log-Normal (3-parameter, with location fixed near 0)
-#' parln3 returns: para = c(zeta, mu, sigma)
-#' We use the 2-parameter form by ignoring zeta (lmomco sets it close to 0).
+#' L-Moments: two-parameter Log-Normal with location fixed at zero
+#' parln3 returns para = c(zeta, mulog, sigmalog). Fixing zeta at zero
+#' matches the two-parameter Log-Normal used by the FitVerse registry.
 #' @keywords internal
 .lmom_lognormal <- function(x, lmom, n) {
-  # lmomco's parln3 needs L-skewness > 0; shift check
-  if (lmom$ratios[3] <= 0) {
-    message("  [FitVerse] Log-Normal LMOM requires positive L-skewness -- skipping.")
-    return(NULL)
-  }
-  mu <- sigma <- NA_real_
-  par_obj <- safe_fit(lmomco::parln3(lmom), "Log-Normal", "LMOM")
-  if (!is.null(par_obj)) {
-    mu    <- unname(par_obj$para["mu"])
-    sigma <- unname(par_obj$para["sigma"])
-  }
-  # Fallback: if parln3 gives non-finite params, use log-space sample moments
-  if (!is.finite(mu) || !is.finite(sigma) || sigma <= 0) {
-    lx    <- log(x[x > 0])
-    mu    <- mean(lx)
-    sigma <- stats::sd(lx)
-  }
+  if (any(!is.finite(x)) || any(x <= 0)) return(NULL)
+  par_obj <- safe_fit(lmomco::parln3(lmom, zeta = 0),
+                      "two-parameter Log-Normal", "LMOM")
+  if (is.null(par_obj)) return(NULL)
+  mu <- unname(par_obj$para["mulog"])
+  sigma <- unname(par_obj$para["sigmalog"])
   if (!is.finite(mu) || !is.finite(sigma) || sigma <= 0) return(NULL)
   params <- c(meanlog = mu, sdlog = sigma)
   .build_lmom_result(x, "lognormal", params, n)
@@ -173,33 +162,50 @@ fit_lmom <- function(x, dist_key) {
 }
 
 
-#' L-Moments: Exponential
-#' parexp returns: para = c(xi, alpha) where xi is location, alpha is scale
-#' R's dexp uses rate = 1/alpha (valid when xi ~= 0)
+#' L-Moments: one-parameter Exponential with location fixed at zero
+#' For this parameterisation, the first L-moment equals the scale.
 #' @keywords internal
 .lmom_exponential <- function(x, lmom, n) {
-  par_obj <- safe_fit(lmomco::parexp(lmom), "Exponential", "LMOM")
-  if (is.null(par_obj)) return(NULL)
-  alpha <- unname(par_obj$para["alpha"])   # lmomco uses "alpha" for scale (not "beta")
-  if (!is.finite(alpha) || alpha <= 0) return(NULL)
-  params <- c(rate = 1 / alpha)
+  scale <- unname(lmom$lambdas[1L])
+  if (!is.finite(scale) || scale <= 0) return(NULL)
+  params <- c(rate = 1 / scale)
   .build_lmom_result(x, "exponential", params, n)
 }
 
 
-#' L-Moments: Weibull
-#' parwei returns: para = c(zeta, beta, delta)
-#' where zeta = location (~=0), beta = scale, delta = shape
-#' R's dweibull: shape = delta, scale = beta
+#' Theoretical L-skewness for a unit-scale two-parameter Weibull.
+#' @keywords internal
+.weibull_lmom_tau3 <- function(shape) {
+  if (!is.finite(shape) || shape <= 0) return(NA_real_)
+  a <- 1 / shape
+  pwm <- vapply(0:2, function(r) {
+    gamma(1 + a) * sum((-1)^(0:r) * choose(r, 0:r) *
+                        (0:r + 1)^(-1 - a))
+  }, numeric(1L))
+  l2 <- 2 * pwm[2L] - pwm[1L]
+  l3 <- 6 * pwm[3L] - 6 * pwm[2L] + pwm[1L]
+  if (!is.finite(l2) || l2 <= 0) return(NA_real_)
+  l3 / l2
+}
+
+#' L-Moments: two-parameter Weibull with location fixed at zero
+#' Shape matches sample L-skewness; scale matches the first L-moment.
 #' @keywords internal
 .lmom_weibull <- function(x, lmom, n) {
-  par_obj <- safe_fit(lmomco::parwei(lmom), "Weibull", "LMOM")
-  if (is.null(par_obj)) return(NULL)
-  delta  <- unname(par_obj$para["delta"])
-  beta   <- unname(par_obj$para["beta"])
-  if (!is.finite(delta) || !is.finite(beta) || delta <= 0 || beta <= 0)
+  if (any(!is.finite(x)) || any(x <= 0)) return(NULL)
+  target <- unname(lmom$ratios[3L])
+  if (!is.finite(target)) return(NULL)
+  log_bounds <- log(c(0.05, 100))
+  objective <- function(log_shape) .weibull_lmom_tau3(exp(log_shape)) - target
+  ends <- vapply(log_bounds, objective, numeric(1L))
+  if (any(!is.finite(ends)) || ends[1L] * ends[2L] > 0) return(NULL)
+  shape <- tryCatch(exp(stats::uniroot(objective, interval = log_bounds,
+                                       tol = 1e-10)$root),
+                    error = function(e) NA_real_)
+  scale <- unname(lmom$lambdas[1L]) / gamma(1 + 1 / shape)
+  if (!is.finite(shape) || !is.finite(scale) || shape <= 0 || scale <= 0)
     return(NULL)
-  params <- c(shape = delta, scale = beta)
+  params <- c(shape = shape, scale = scale)
   .build_lmom_result(x, "weibull", params, n)
 }
 
@@ -277,7 +283,28 @@ fit_lmom <- function(x, dist_key) {
   params <- c(loc   = unname(par_obj$para["xi"]),
               scale = unname(par_obj$para["alpha"]),
               shape = -unname(par_obj$para["kappa"]))   # sign flip!
-  if (params["scale"] <= 0) return(NULL)
+
+  # The three-parameter L-moment estimate does not guarantee that the support
+  # covers the data. If the location lies above the sample minimum, or a finite
+  # upper endpoint lies below the sample maximum, use a threshold just below the
+  # minimum (as the MLE and MOM fits do) and estimate scale and shape by
+  # L-moments with that location known: k = l1/l2 - 2, scale = (1 + k) * l1,
+  # where l1 is the mean exceedance and l2 the second L-moment.
+  covers <- is.finite(params["scale"]) && params["scale"] > 0 &&
+    params["loc"] <= min(x) &&
+    (params["shape"] >= 0 ||
+       params["loc"] - params["scale"] / params["shape"] >= max(x))
+  if (!isTRUE(covers)) {
+    loc <- min(x) - 1e-4 * (max(x) - min(x) + 1)
+    l1  <- unname(lmom$lambdas[1L]) - loc
+    l2  <- unname(lmom$lambdas[2L])
+    k   <- l1 / l2 - 2
+    sc  <- (1 + k) * l1
+    if (!is.finite(k) || k <= -1 || !is.finite(sc) || sc <= 0) return(NULL)
+    params <- c(loc = loc, scale = sc, shape = -k)
+    ub <- if (params["shape"] < 0) loc - sc / params["shape"] else Inf
+    if (ub < max(x)) return(NULL)
+  }
   .build_lmom_result(x, "gpd", params, n)
 }
 
@@ -469,6 +496,10 @@ fit_lmom <- function(x, dist_key) {
   delta <- unname(par_obj$para["delta"])
   if (!all(is.finite(c(xi, alpha, beta, gamma, delta)))) return(NULL)
   if (alpha < 0 || gamma < 0) return(NULL)
+  # The density is zero below xi. If the L-moment estimate of xi lies above the
+  # sample minimum, some observations would have zero density, so lower xi to
+  # just below the minimum and keep the other parameters.
+  if (xi >= min(x)) xi <- min(x) - 1e-4 * (max(x) - min(x) + 1)
   params <- c(xi = xi, alpha = alpha, beta = beta, gamma = gamma, delta = delta)
   .build_lmom_result(x, "wakeby", params, n)
 }

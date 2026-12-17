@@ -22,8 +22,8 @@
 #   University of the South Pacific, Fiji
 #
 # Package : FitVerse
-# Version : 1.0-1
-# Date    : 2026-06-17
+# Version : 1.1-0
+# Date    : 2026-12-12
 # License : GPL (>= 3)
 # ============================================================
 
@@ -40,7 +40,8 @@
 #'                  fit.  \code{NULL} (default) selects all numeric columns.
 #' @param dists     Passed to \code{\link{fitverse}()}.  Default \code{"all"}.
 #' @param method    Passed to \code{\link{fitverse}()}.  Default \code{"MLE"}.
-#' @param criterion Passed to \code{\link{fitverse}()}.  Default \code{"AIC"}.
+#' @param criterion Passed to \code{\link{fitverse}()}; defaults based on
+#'   estimator (AIC for MLE only, predictive CV score when MOM/LMOM are used).
 #' @param top_n     Number of distributions overlaid on each plot.
 #'                  Default \code{3}.
 #' @param plot      Logical: produce a plot for each column? Default \code{FALSE}
@@ -73,7 +74,10 @@ fitverse_batch <- function(data,
                             cols      = NULL,
                             dists     = "all",
                             method    = "MLE",
-                            criterion = "AIC",
+                            criterion = NULL,
+                            cv_folds = 5L,
+                            cv_repeats = 2L,
+                            cv_seed = 1L,
                             top_n     = 3L,
                             plot      = FALSE,
                             progress  = NULL,
@@ -139,6 +143,9 @@ fitverse_batch <- function(data,
                dists     = dists,
                method    = method,
                criterion = criterion,
+               cv_folds  = cv_folds,
+               cv_repeats = cv_repeats,
+               cv_seed = cv_seed,
                xlab      = nm,
                top_n     = top_n,
                plot      = plot,
@@ -178,8 +185,13 @@ fitverse_batch <- function(data,
       Distribution = entry$display_name,
       Method       = bf$method,
       Params       = format_params(bf$params),
-      AIC          = round(bf$aic, 2),
-      BIC          = round(bf$bic, 2),
+      AIC          = if (identical(toupper(bf$method), "MLE")) round(bf$aic, 2) else NA_real_,
+      BIC          = if (identical(toupper(bf$method), "MLE")) round(bf$bic, 2) else NA_real_,
+      Criterion    = fv$criterion,
+      CV_LOG_SCORE = if (fv$criterion == "CV_LOG_SCORE") {
+        rr <- fv$ranking[fv$ranking$FitKey == fit_list_key(bf$dist_key, bf$method), , drop = FALSE]
+        if (nrow(rr)) round(rr$CV_LOG_SCORE[1], 4) else NA_real_
+      } else NA_real_,
       stringsAsFactors = FALSE
     )
   })
@@ -220,7 +232,7 @@ print.fitverse_batch <- function(x, ...) {
   cat("\n")
   if (nrow(x$summary) > 0) {
     print(x$summary[, c("Column", "n", "Distribution", "Method",
-                         "AIC", "BIC")],
+                         "Criterion", "CV_LOG_SCORE", "AIC", "BIC")],
           row.names = FALSE)
   }
   cat("\n")
