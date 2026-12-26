@@ -95,7 +95,7 @@ return_level(ff, return_periods = c(10, 50, 100))
 
 * The vignette: `vignette("fitverse-introduction", package = "FitVerse")`
 * A full walk-through on the blog, with the distribution list and examples:
-  [FitVerse: Parametric Distribution Fitting in R](https://karunaredz.github.io/blog/posts/fitverse-1.0-3/)
+  [FitVerse 1.1-0: Parametric Distribution Fitting in R](https://karunaredz.github.io/blog/posts/fitverse-1.1-0/)
 
 ## Part of strataVerse
 
